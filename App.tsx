@@ -1,16 +1,13 @@
 
 import React from 'react';
-import {
-  StatusBar,
-  StyleSheet,
-} from 'react-native';
-
+import { StatusBar, StyleSheet } from 'react-native';
 import {
   SafeAreaProvider,
   SafeAreaView,
 } from 'react-native-safe-area-context';
+import { NavigationContainer } from '@react-navigation/native';
 
-import DashboardScreen from './src/screens/Dashboard/DashboardScreen';
+import AppNavigator from './src/navigation/AppNavigator';
 import colors from './src/theme/colors';
 
 export default function App() {
@@ -18,11 +15,10 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />
 
-      <SafeAreaView
-        style={styles.container}
-        edges={['top', 'left', 'right']}
-      >
-        <DashboardScreen />
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+        <NavigationContainer>
+          <AppNavigator />
+        </NavigationContainer>
       </SafeAreaView>
     </SafeAreaProvider>
   );
