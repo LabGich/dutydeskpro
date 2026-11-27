@@ -1,5 +1,6 @@
 
 import { open } from 'react-native-nitro-sqlite';
+import { runMigrations } from './schema';
 
 // One shared connection for the entire application.
 const db = open({
@@ -20,6 +21,8 @@ export function initialiseDatabase(): Promise<void> {
 
       // Improve concurrent read/write behaviour.
       await db.executeAsync('PRAGMA journal_mode = WAL');
+
+      await runMigrations(db);
     })().catch((error: unknown) => {
       initialisationPromise = null;
       throw error;

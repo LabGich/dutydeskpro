@@ -14,3 +14,18 @@ export type CreateOfficerInput = {
   full_name: string;
   rank: string;
 };
+
+export type DutyShift = 'DAY' | 'NIGHT';
+
+export type DutyAssignmentInput = {
+  officer_id: number;
+  workplace_id: number;
+};
+
+export type CreateDutyRosterInput = {
+  duty_date: string;
+  shift_type: DutyShift;
+  main_place: string;
+  notes?: string;
+  assignments: DutyAssignmentInput[];
+};
