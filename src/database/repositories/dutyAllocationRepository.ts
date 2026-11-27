@@ -141,6 +141,29 @@ export async function getAllDutyRosters(): Promise<DutyRoster[]> {
   return result.rows._array;
 }
 
+
+/**
+ * Retrieves officer IDs already assigned to any roster
+ * on a particular date, regardless of shift or workplace.
+ */
+export async function getOfficerIdsAssignedOnDate(
+  dutyDate: string,
+): Promise<number[]> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<{ officer_id: number }>(
+    `SELECT DISTINCT da.officer_id
+     FROM duty_assignments da
+     INNER JOIN duty_rosters dr
+       ON dr.id = da.roster_id
+     WHERE dr.duty_date = ?`,
+    [dutyDate],
+  );
+
+  return result.rows._array.map(row => row.officer_id);
+}
+
+
 /**
  * Retrieves all officer assignments for a specific roster.
  */
@@ -167,4 +190,37 @@ export async function getDutyRosterAssignments(
   );
 
   return result.rows._array;
+}
+
+/**
+ * Retrieves the number of officers assigned to each workplace
+ * on a specific date.
+ */
+export async function getWorkplaceAssignmentCounts(
+  dutyDate: string,
+): Promise<Record<number, number>> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<{
+    workplace_id: number;
+    total: number;
+  }>(
+    `SELECT
+       da.workplace_id,
+       COUNT(DISTINCT da.officer_id) AS total
+     FROM duty_assignments da
+     INNER JOIN duty_rosters dr
+       ON dr.id = da.roster_id
+     WHERE dr.duty_date = ?
+     GROUP BY da.workplace_id`,
+    [dutyDate],
+  );
+
+  const counts: Record<number, number> = {};
+
+  for (const row of result.rows._array) {
+    counts[row.workplace_id] = row.total;
+  }
+
+  return counts;
 }

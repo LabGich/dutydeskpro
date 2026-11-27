@@ -14,7 +14,11 @@ import { getAllOfficers } from '../../database/repositories/officerRepository';
 
 import { getAllWorkplaces } from '../../database/repositories/workplaceRepository';
 
-import { createDutyRoster } from '../../database/repositories/dutyAllocationRepository';
+import {
+  createDutyRoster,
+  getOfficerIdsAssignedOnDate,
+  getWorkplaceAssignmentCounts,
+} from '../../database/repositories/dutyAllocationRepository';
 
 import type {
   Officer,
@@ -56,6 +60,14 @@ export default function AllocationsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const [officersAlreadyAssigned, setOfficersAlreadyAssigned] = useState<
+    number[]
+  >([]);
+
+  const [savedWorkplaceCounts, setSavedWorkplaceCounts] = useState<
+    Record<number, number>
+  >({});
+
   const loadData = useCallback(async () => {
     try {
       const [activeOfficers, activeWorkplaces] = await Promise.all([
@@ -83,6 +95,41 @@ export default function AllocationsScreen() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    let active = true;
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate)) {
+      setOfficersAlreadyAssigned([]);
+      setSavedWorkplaceCounts({});
+      return;
+    }
+
+    Promise.all([
+      getOfficerIdsAssignedOnDate(dutyDate),
+      getWorkplaceAssignmentCounts(dutyDate),
+    ])
+      .then(([officerIds, workplaceCounts]) => {
+        if (active) {
+          setOfficersAlreadyAssigned(officerIds);
+          setSavedWorkplaceCounts(workplaceCounts);
+        }
+      })
+      .catch(error => {
+        console.error('Unable to load daily allocation information:', error);
+
+        if (active) {
+          Alert.alert(
+            'Unable to load allocation information',
+            'Please refresh the screen and try again.',
+          );
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dutyDate]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -194,6 +241,15 @@ export default function AllocationsScreen() {
 
               setAssignments([]);
               setNotes('');
+
+              const [updatedAssignedOfficers, updatedWorkplaceCounts] =
+                await Promise.all([
+                  getOfficerIdsAssignedOnDate(dutyDate),
+                  getWorkplaceAssignmentCounts(dutyDate),
+                ]);
+
+              setOfficersAlreadyAssigned(updatedAssignedOfficers);
+              setSavedWorkplaceCounts(updatedWorkplaceCounts);
 
               Alert.alert(
                 'Roster saved',
@@ -336,7 +392,9 @@ export default function AllocationsScreen() {
         <View style={styles.workplaceList}>
           {workplaces.map(workplace => {
             const selected = workplace.id === selectedWorkplaceId;
-            const count = getAssignmentCount(workplace.id);
+            const savedCount = savedWorkplaceCounts[workplace.id] ?? 0;
+            const draftCount = getAssignmentCount(workplace.id);
+            const count = savedCount + draftCount;
 
             return (
               <Pressable
@@ -410,6 +468,12 @@ export default function AllocationsScreen() {
 
             const assignedElsewhere = Boolean(assignment) && !isSelected;
 
+            const alreadyAssignedToday =
+              officersAlreadyAssigned.includes(officer.id) && !assignment;
+
+            const officerUnavailable =
+              Boolean(assignment) || alreadyAssignedToday;
+
             const otherWorkplace = assignedElsewhere
               ? workplaces.find(item => item.id === assignment?.workplace_id)
               : null;
@@ -420,9 +484,10 @@ export default function AllocationsScreen() {
                 style={[
                   styles.officerOption,
                   isSelected && styles.selectedOfficer,
-                  assignedElsewhere && styles.disabledOfficer,
+                  officerUnavailable && styles.disabledOfficer,
                 ]}
                 onPress={() => toggleOfficer(officer.id)}
+                disabled={officerUnavailable}
               >
                 <View style={styles.officerOptionDetails}>
                   <Text style={styles.officerOptionName}>
@@ -434,6 +499,14 @@ export default function AllocationsScreen() {
                   {assignedElsewhere ? (
                     <Text style={styles.assignedElsewhereText}>
                       Assigned to {otherWorkplace?.name ?? 'another workplace'}
+                    </Text>
+                  ) : alreadyAssignedToday ? (
+                    <Text style={styles.assignedElsewhereText}>
+                      Already assigned on this date
+                    </Text>
+                  ) : isSelected ? (
+                    <Text style={styles.assignedElsewhereText}>
+                      Already added to this workplace
                     </Text>
                   ) : null}
                 </View>

@@ -170,4 +170,74 @@ export async function runMigrations(
       },
     ]);
   }
+
+
+  // Migration 4: An officer may only have one duty allocation
+  // per calendar date, regardless of shift or workplace.
+  if (currentVersion < 4) {
+    await db.executeBatchAsync([
+      {
+        query: `
+          DROP TRIGGER IF EXISTS prevent_duplicate_officer_shift_insert
+        `,
+      },
+      {
+        query: `
+          DROP TRIGGER IF EXISTS prevent_duplicate_officer_shift_update
+        `,
+      },
+      {
+        query: `
+          CREATE TRIGGER prevent_duplicate_officer_daily_insert
+          BEFORE INSERT ON duty_assignments
+          FOR EACH ROW
+          WHEN EXISTS (
+            SELECT 1
+            FROM duty_assignments existing
+            INNER JOIN duty_rosters existing_roster
+              ON existing_roster.id = existing.roster_id
+            INNER JOIN duty_rosters new_roster
+              ON new_roster.id = NEW.roster_id
+            WHERE existing.officer_id = NEW.officer_id
+              AND existing_roster.duty_date = new_roster.duty_date
+          )
+          BEGIN
+            SELECT RAISE(
+              ABORT,
+              'OFFICER_ALREADY_ASSIGNED_FOR_DATE'
+            );
+          END;
+        `,
+      },
+      {
+        query: `
+          CREATE TRIGGER prevent_duplicate_officer_daily_update
+          BEFORE UPDATE OF roster_id, officer_id
+          ON duty_assignments
+          FOR EACH ROW
+          WHEN EXISTS (
+            SELECT 1
+            FROM duty_assignments existing
+            INNER JOIN duty_rosters existing_roster
+              ON existing_roster.id = existing.roster_id
+            INNER JOIN duty_rosters new_roster
+              ON new_roster.id = NEW.roster_id
+            WHERE existing.officer_id = NEW.officer_id
+              AND existing_roster.duty_date = new_roster.duty_date
+              AND existing.id != OLD.id
+          )
+          BEGIN
+            SELECT RAISE(
+              ABORT,
+              'OFFICER_ALREADY_ASSIGNED_FOR_DATE'
+            );
+          END;
+        `,
+      },
+      {
+        query: 'PRAGMA user_version = 4',
+      },
+    ]);
+  }
+
 }
