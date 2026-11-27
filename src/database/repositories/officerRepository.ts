@@ -81,3 +81,42 @@ export async function deactivateOfficer(id: number): Promise<void> {
     [id],
   );
 }
+
+
+/**
+ * Retrieves all deactivated officers.
+ */
+export async function getDeactivatedOfficers(): Promise<Officer[]> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<Officer>(
+    `SELECT *
+     FROM officers
+     WHERE is_active = 0
+     ORDER BY full_name COLLATE NOCASE ASC`,
+  );
+
+  return result.rows._array;
+}
+
+/**
+ * Reactivates a previously deactivated officer.
+ */
+export async function reactivateOfficer(id: number): Promise<void> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync(
+    `UPDATE officers
+     SET is_active = 1,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?
+       AND is_active = 0`,
+    [id],
+  );
+
+  if (result.rowsAffected !== 1) {
+    throw new Error(
+      'Unable to reactivate this officer. Please refresh and try again.',
+    );
+  }
+}

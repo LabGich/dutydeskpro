@@ -91,3 +91,42 @@ export async function deactivateWorkplace(
     [id],
   );
 }
+
+
+/**
+ * Retrieves all deactivated workplaces.
+ */
+export async function getDeactivatedWorkplaces(): Promise<Workplace[]> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<Workplace>(
+    `SELECT *
+     FROM workplaces
+     WHERE is_active = 0
+     ORDER BY name COLLATE NOCASE ASC`,
+  );
+
+  return result.rows._array;
+}
+
+/**
+ * Reactivates a previously deactivated workplace.
+ */
+export async function reactivateWorkplace(id: number): Promise<void> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync(
+    `UPDATE workplaces
+     SET is_active = 1,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?
+       AND is_active = 0`,
+    [id],
+  );
+
+  if (result.rowsAffected !== 1) {
+    throw new Error(
+      'Unable to reactivate this workplace. Please refresh and try again.',
+    );
+  }
+}
