@@ -1,6 +1,10 @@
 
 import { getDatabase } from '../database';
-import type { CreateDutyRosterInput } from '../types';
+import type {
+  CreateDutyRosterInput,
+  DutyRoster,
+  DutyRosterAssignment,
+} from '../types';
 
 /**
  * Creates a duty roster and all its officer assignments.
@@ -118,4 +122,47 @@ export async function createDutyRoster(
 
     return rosterId;
   });
+}
+
+/**
+ * Retrieves all saved duty rosters.
+ */
+export async function getAllDutyRosters(): Promise<DutyRoster[]> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<DutyRoster>(
+    `SELECT *
+     FROM duty_rosters
+     ORDER BY duty_date DESC, created_at DESC`,
+  );
+
+  return result.rows._array;
+}
+
+/**
+ * Retrieves all officer assignments for a specific roster.
+ */
+export async function getDutyRosterAssignments(
+  rosterId: number,
+): Promise<DutyRosterAssignment[]> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<DutyRosterAssignment>(
+    `SELECT
+       da.id,
+       da.roster_id,
+       da.officer_id,
+       da.workplace_id,
+       o.full_name AS officer_name,
+       o.rank AS officer_rank,
+       w.name AS workplace_name
+     FROM duty_assignments da
+     INNER JOIN officers o ON o.id = da.officer_id
+     INNER JOIN workplaces w ON w.id = da.workplace_id
+     WHERE da.roster_id = ?
+     ORDER BY w.name COLLATE NOCASE, o.full_name COLLATE NOCASE`,
+    [rosterId],
+  );
+
+  return result.rows._array;
 }

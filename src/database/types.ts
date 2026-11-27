@@ -29,3 +29,23 @@ export type CreateDutyRosterInput = {
   notes?: string;
   assignments: DutyAssignmentInput[];
 };
+
+export type DutyRoster = {
+  id: number;
+  duty_date: string;
+  shift_type: DutyShift;
+  main_place: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DutyRosterAssignment = {
+  id: number;
+  roster_id: number;
+  officer_id: number;
+  workplace_id: number;
+  officer_name: string;
+  officer_rank: string;
+  workplace_name: string;
+};
