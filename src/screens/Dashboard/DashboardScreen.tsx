@@ -15,8 +15,6 @@ import {
   type RecentDutyAllocation,
 } from '../../database/repositories/dashboardRepository';
 
-import { ensureExportFolders } from '../../services/storageService';
-
 import styles from './DashboardScreen.styles';
 
 type DashboardNavigationProp = BottomTabNavigationProp<RootTabParamList>;
@@ -110,30 +108,6 @@ export default function DashboardScreen() {
   const [recentAllocations, setRecentAllocations] = useState<
     RecentDutyAllocation[] | null
   >(null);
-
-  const [isPreparingFolders, setIsPreparingFolders] = useState(false);
-
-  async function handleTestExportFolders() {
-    try {
-      setIsPreparingFolders(true);
-
-      await ensureExportFolders();
-
-      Alert.alert(
-        'Storage Ready',
-        'DutyDeskPro, Reports and Rosters folders have been created successfully.',
-      );
-    } catch (error) {
-      Alert.alert(
-        'Storage Setup',
-        error instanceof Error
-          ? error.message
-          : 'Unable to prepare export folders. Please try again.',
-      );
-    } finally {
-      setIsPreparingFolders(false);
-    }
-  }
 
   useFocusEffect(
     useCallback(() => {
@@ -421,23 +395,6 @@ export default function DashboardScreen() {
             description="Review and manage previous rosters."
             onPress={() => navigation.navigate('History')}
           />
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.storageTestButton,
-              pressed && { opacity: 0.75 },
-              isPreparingFolders && { opacity: 0.6 },
-            ]}
-            onPress={handleTestExportFolders}
-            disabled={isPreparingFolders}
-            accessibilityRole="button"
-          >
-            <Text style={styles.storageTestButtonText}>
-              {isPreparingFolders
-                ? 'Preparing folders...'
-                : 'Test Export Folders'}
-            </Text>
-          </Pressable>
         </View>
       </View>
 

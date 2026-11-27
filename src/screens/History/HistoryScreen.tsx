@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
+import ViewShot from 'react-native-view-shot';
+import { saveRosterImage } from '../../services/storageService';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import type {
-  BottomTabNavigationProp,
-} from '@react-navigation/bottom-tabs';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { RouteProp } from '@react-navigation/native';
 import type { RootTabParamList } from '../../navigation/navigation.types';
 import {
@@ -91,6 +91,19 @@ export default function HistoryScreen() {
   const [unavailableOfficerIds, setUnavailableOfficerIds] = useState<number[]>(
     [],
   );
+
+  const [exportingRosterId, setExportingRosterId] = useState<number | null>(
+    null,
+  );
+
+  const [exportRoster, setExportRoster] = useState<DutyRoster | null>(null);
+
+  const [exportAssignments, setExportAssignments] = useState<
+    DutyRosterAssignment[]
+  >([]);
+
+  const rosterViewShotRef = useRef<any>(null);
+  const exportLayoutReadyRef = useRef<((height: number) => void) | null>(null);
 
   const loadRosters = useCallback(async () => {
     try {
@@ -421,6 +434,73 @@ export default function HistoryScreen() {
         },
       ],
     );
+  };
+
+  const handleExportRoster = async (roster: DutyRoster) => {
+    if (exportingRosterId !== null) {
+      return;
+    }
+
+    setExportingRosterId(roster.id);
+
+    try {
+      const assignments =
+        assignmentsByRoster[roster.id] ??
+        (await getDutyRosterAssignments(roster.id));
+
+      setAssignmentsByRoster(current => ({
+        ...current,
+        [roster.id]: assignments,
+      }));
+
+      setExportAssignments(assignments);
+
+      // Wait until the complete export layout has been measured.
+      const contentHeight = await new Promise<number>(resolve => {
+        exportLayoutReadyRef.current = resolve;
+        setExportRoster(roster);
+      });
+
+      if (contentHeight <= 0) {
+        throw new Error('Unable to measure the roster image.');
+      }
+
+      // Allow the measured layout to finish rendering.
+      await new Promise<void>(resolve => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      });
+
+      const imageUri = await rosterViewShotRef.current?.capture();
+
+      if (!imageUri) {
+        throw new Error('Unable to generate the roster image.');
+      }
+
+      const fileName = `DutyDeskPro_${roster.duty_date}_${roster.shift_type}_${roster.id}`;
+
+      const savedFileName = await saveRosterImage(imageUri, fileName);
+
+      Alert.alert(
+        'Roster exported',
+        `${savedFileName} has been saved to Documents/DutyDeskPro/Rosters.`,
+      );
+    } catch (error) {
+      console.error('Unable to export roster:', error);
+
+      Alert.alert(
+        'Export unsuccessful',
+        error instanceof Error
+          ? error.message
+          : 'Unable to export this roster. Please try again.',
+      );
+    } finally {
+      exportLayoutReadyRef.current = null;
+      setExportRoster(null);
+      setExportAssignments([]);
+      setExportingRosterId(null);
+    }
   };
 
   const renderEditForm = (rosterId: number) => {
@@ -861,6 +941,18 @@ export default function HistoryScreen() {
                   </Pressable>
 
                   <Pressable
+                    style={[styles.actionButton, styles.exportButton]}
+                    onPress={() => handleExportRoster(item)}
+                    disabled={exportingRosterId !== null}
+                  >
+                    {exportingRosterId === item.id ? (
+                      <ActivityIndicator color={colors.white} size="small" />
+                    ) : (
+                      <Text style={styles.actionButtonText}>Export PNG</Text>
+                    )}
+                  </Pressable>
+
+                  <Pressable
                     style={[styles.actionButton, styles.deleteButton]}
                     onPress={() => handleDeleteRoster(item)}
                   >
@@ -925,6 +1017,129 @@ export default function HistoryScreen() {
           </View>
         }
       />
+      {exportRoster ? (
+        <View pointerEvents="none" style={styles.exportCaptureContainer}>
+          <ViewShot
+            ref={rosterViewShotRef}
+            style={{ width: 1080 }}
+            options={{
+              format: 'png',
+              quality: 1,
+              result: 'tmpfile',
+              width: 1080,
+            }}
+          >
+            <View
+              onLayout={event => {
+                const height = Math.ceil(event.nativeEvent.layout.height);
+
+                if (height > 0 && exportLayoutReadyRef.current) {
+                  exportLayoutReadyRef.current(height);
+                  exportLayoutReadyRef.current = null;
+                }
+              }}
+              style={styles.exportCanvas}
+            >
+              <View style={styles.exportBrandHeader}>
+                <Text style={styles.exportBrandTitle}>DUTYDESKPRO</Text>
+                <Text style={styles.exportBrandSubtitle}>
+                  DUTY ALLOCATION ROSTER
+                </Text>
+              </View>
+
+              <View style={styles.exportAccentLine} />
+
+              <Text style={styles.exportMainHeading}>Duty Roster</Text>
+
+              <View style={styles.exportInfoGrid}>
+                <View style={styles.exportInfoItem}>
+                  <Text style={styles.exportInfoLabel}>DUTY DATE</Text>
+                  <Text style={styles.exportInfoValue}>
+                    {formatDutyDate(exportRoster.duty_date)}
+                  </Text>
+                </View>
+
+                <View style={styles.exportInfoItem}>
+                  <Text style={styles.exportInfoLabel}>SHIFT</Text>
+                  <Text style={styles.exportInfoValue}>
+                    {exportRoster.shift_type === 'DAY'
+                      ? 'Day Duty'
+                      : 'Night Duty'}
+                  </Text>
+                </View>
+
+                <View style={styles.exportInfoItem}>
+                  <Text style={styles.exportInfoLabel}>MAIN PLACE</Text>
+                  <Text style={styles.exportInfoValue}>
+                    {exportRoster.main_place}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={styles.exportSectionHeading}>
+                OFFICER ALLOCATIONS
+              </Text>
+
+              {Array.from(
+                new Set(
+                  exportAssignments.map(
+                    assignment => assignment.workplace_name,
+                  ),
+                ),
+              ).map(workplaceName => {
+                const workplaceAssignments = exportAssignments.filter(
+                  assignment => assignment.workplace_name === workplaceName,
+                );
+
+                return (
+                  <View key={workplaceName} style={styles.exportWorkplaceGroup}>
+                    <Text style={styles.exportWorkplaceName}>
+                      {workplaceName}
+                    </Text>
+
+                    {workplaceAssignments.map((assignment, index) => (
+                      <View key={assignment.id} style={styles.exportOfficerRow}>
+                        <Text style={styles.exportOfficerNumber}>
+                          {index + 1}.
+                        </Text>
+
+                        <Text style={styles.exportOfficerName}>
+                          {assignment.officer_name}
+                        </Text>
+
+                        <Text style={styles.exportOfficerRank}>
+                          {assignment.officer_rank}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                );
+              })}
+
+              {exportAssignments.length === 0 ? (
+                <Text style={styles.exportEmptyText}>
+                  No officer assignments recorded.
+                </Text>
+              ) : null}
+
+              {exportRoster.notes ? (
+                <View style={styles.exportNotesContainer}>
+                  <Text style={styles.exportSectionHeading}>NOTES</Text>
+                  <Text style={styles.exportNotesText}>
+                    {exportRoster.notes}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.exportFooter}>
+                <Text style={styles.exportFooterText}>
+                  DUTYDESKPRO • DUTY MANAGEMENT
+                </Text>
+              </View>
+            </View>
+          </ViewShot>
+        </View>
+      ) : null}
     </View>
   );
 }

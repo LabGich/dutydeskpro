@@ -379,6 +379,171 @@ const styles = StyleSheet.create({
   cancelButtonText: {
     color: colors.text,
   },
+    // Roster PNG export button
+  exportButton: {
+    backgroundColor: colors.accent,
+  },
+
+  // Hidden high-resolution roster export layout
+  exportCaptureContainer: {
+    position: 'absolute',
+    left: -2000,
+    top: 0,
+    width: 1080,
+  },
+
+  exportCanvas: {
+    width: 1080,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 70,
+    paddingTop: 65,
+    paddingBottom: 50,
+  },
+
+  exportBrandHeader: {
+    alignItems: 'center',
+    marginBottom: 28,
+  },
+
+  exportBrandTitle: {
+    fontSize: 48,
+    fontWeight: '900',
+    color: colors.primary,
+    letterSpacing: 5,
+  },
+
+  exportBrandSubtitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.textSecondary,
+    letterSpacing: 3,
+    marginTop: 8,
+  },
+
+  exportAccentLine: {
+    height: 7,
+    backgroundColor: colors.accent,
+    borderRadius: 5,
+    marginBottom: 35,
+  },
+
+  exportMainHeading: {
+    fontSize: 38,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: 28,
+  },
+
+  exportInfoGrid: {
+    backgroundColor: colors.background,
+    borderRadius: 16,
+    padding: 28,
+    marginBottom: 38,
+    gap: 22,
+  },
+
+  exportInfoItem: {
+    gap: 6,
+  },
+
+  exportInfoLabel: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.textSecondary,
+    letterSpacing: 2,
+  },
+
+  exportInfoValue: {
+    fontSize: 27,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+
+  exportSectionHeading: {
+    fontSize: 21,
+    fontWeight: '900',
+    color: colors.text,
+    letterSpacing: 2,
+    marginBottom: 20,
+  },
+
+  exportWorkplaceGroup: {
+    marginBottom: 28,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    padding: 22,
+  },
+
+  exportWorkplaceName: {
+    fontSize: 25,
+    fontWeight: '800',
+    color: colors.primary,
+    marginBottom: 15,
+  },
+
+  exportOfficerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 13,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+
+  exportOfficerNumber: {
+    width: 45,
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+
+  exportOfficerName: {
+    flex: 1,
+    fontSize: 23,
+    fontWeight: '700',
+    color: colors.text,
+  },
+
+  exportOfficerRank: {
+    fontSize: 19,
+    fontWeight: '600',
+    color: colors.textSecondary,
+    marginLeft: 15,
+  },
+
+  exportEmptyText: {
+    fontSize: 22,
+    color: colors.textSecondary,
+    paddingVertical: 25,
+  },
+
+  exportNotesContainer: {
+    marginTop: 15,
+    padding: 24,
+    backgroundColor: colors.background,
+    borderRadius: 14,
+  },
+
+  exportNotesText: {
+    fontSize: 21,
+    lineHeight: 32,
+    color: colors.text,
+  },
+
+  exportFooter: {
+    marginTop: 45,
+    paddingTop: 22,
+    borderTopWidth: 2,
+    borderTopColor: colors.border,
+    alignItems: 'center',
+  },
+
+  exportFooterText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.textSecondary,
+    letterSpacing: 2,
+  },
 });
 
 export default styles;

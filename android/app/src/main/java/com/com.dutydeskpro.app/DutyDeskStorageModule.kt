@@ -7,6 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.database.Cursor
+import java.io.File
+import java.io.FileInputStream
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
@@ -25,6 +27,7 @@ class DutyDeskStorageModule(
         private const val REQUEST_CODE = 7412
         private const val PREFS_NAME = "dutydesk_storage"
         private const val TREE_URI_KEY = "documents_tree_uri"
+        private const val PNG_MIME_TYPE = "image/png"
     }
 
     private var pendingPromise: Promise? = null
@@ -33,11 +36,10 @@ class DutyDeskStorageModule(
         object : BaseActivityEventListener() {
 
             override fun onActivityResult(
-            activity: Activity,
-            requestCode: Int,
-            resultCode: Int,
-            data: Intent?
-
+                activity: Activity,
+                requestCode: Int,
+                resultCode: Int,
+                data: Intent?
             ) {
                 if (requestCode != REQUEST_CODE) return
 
@@ -96,7 +98,6 @@ class DutyDeskStorageModule(
                     promise.resolve(createExportFolders(savedUri))
                     return
                 } catch (_: Exception) {
-                    // The previous folder permission may no longer be valid.
                     clearSavedTreeUri()
                 }
             }
@@ -139,6 +140,186 @@ class DutyDeskStorageModule(
                 "Unable to prepare export storage.",
                 error
             )
+        }
+    }
+
+    @ReactMethod
+    fun saveRosterImage(
+        sourceUri: String,
+        fileName: String,
+        promise: Promise
+    ) {
+        var createdDocumentUri: Uri? = null
+
+        try {
+            val treeUri = getSavedTreeUri()
+                ?: throw IllegalStateException(
+                    "Export storage has not been configured."
+                )
+
+            val rostersUri = getRostersDirectoryUri(treeUri)
+            val safeFileName = sanitiseFileName(fileName)
+            val uniqueFileName = getUniqueFileName(
+                treeUri,
+                rostersUri,
+                safeFileName
+            )
+
+            createdDocumentUri = DocumentsContract.createDocument(
+                context.contentResolver,
+                rostersUri,
+                PNG_MIME_TYPE,
+                uniqueFileName
+            ) ?: throw IllegalStateException(
+                "Could not create the roster image."
+            )
+
+            val source = Uri.parse(sourceUri)
+
+            val inputStream = when (source.scheme) {
+                "file" -> {
+                    val path = source.path
+                        ?: throw IllegalArgumentException(
+                            "Invalid image file path."
+                        )
+                    FileInputStream(File(path))
+                }
+
+                "content" -> {
+                    context.contentResolver.openInputStream(source)
+                        ?: throw IllegalStateException(
+                            "Could not read the captured image."
+                        )
+                }
+
+                else -> throw IllegalArgumentException(
+                    "Unsupported image source."
+                )
+            }
+
+            val outputStream =
+                context.contentResolver.openOutputStream(
+                    createdDocumentUri,
+                    "w"
+                ) ?: throw IllegalStateException(
+                    "Could not write the roster image."
+                )
+
+            inputStream.use { input ->
+                outputStream.use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                }
+            }
+
+            promise.resolve(uniqueFileName)
+
+        } catch (error: Exception) {
+            createdDocumentUri?.let { uri ->
+                try {
+                    DocumentsContract.deleteDocument(
+                        context.contentResolver,
+                        uri
+                    )
+                } catch (_: Exception) {
+                    // Ignore cleanup errors.
+                }
+            }
+
+            promise.reject(
+                "E_ROSTER_IMAGE_SAVE",
+                "Unable to save the roster image. Please try again.",
+                error
+            )
+        }
+    }
+
+    private fun getRostersDirectoryUri(treeUri: Uri): Uri {
+        val rootDocumentId =
+            DocumentsContract.getTreeDocumentId(treeUri)
+
+        val rootUri = DocumentsContract.buildDocumentUriUsingTree(
+            treeUri,
+            rootDocumentId
+        )
+
+        val dutyDeskUri = findOrCreateDirectory(
+            treeUri,
+            rootUri,
+            "DutyDeskPro"
+        )
+
+        return findOrCreateDirectory(
+            treeUri,
+            dutyDeskUri,
+            "Rosters"
+        )
+    }
+
+    private fun sanitiseFileName(fileName: String): String {
+        val cleaned = fileName
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim()
+            .removeSuffix(".png")
+
+        val baseName = cleaned.ifBlank { "DutyDeskPro_Roster" }
+
+        return "$baseName.png"
+    }
+
+    private fun getUniqueFileName(
+        treeUri: Uri,
+        directoryUri: Uri,
+        requestedName: String
+    ): String {
+        val parentDocumentId =
+            DocumentsContract.getDocumentId(directoryUri)
+
+        val childrenUri =
+            DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri,
+                parentDocumentId
+            )
+
+        val existingNames = mutableSetOf<String>()
+
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        )
+
+        val cursor: Cursor? = context.contentResolver.query(
+            childrenUri,
+            projection,
+            null,
+            null,
+            null
+        )
+
+        cursor?.use {
+            val nameIndex = it.getColumnIndex(
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            )
+
+            while (it.moveToNext()) {
+                existingNames.add(it.getString(nameIndex))
+            }
+        }
+
+        if (!existingNames.contains(requestedName)) {
+            return requestedName
+        }
+
+        val baseName = requestedName.removeSuffix(".png")
+        var counter = 1
+
+        while (true) {
+            val candidate = "$baseName ($counter).png"
+
+            if (!existingNames.contains(candidate)) {
+                return candidate
+            }
+
+            counter++
         }
     }
 
