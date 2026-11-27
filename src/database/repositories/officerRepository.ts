@@ -1,5 +1,5 @@
 
-import { getDatabase } from  '../database';
+import { getDatabase } from '../database';
 import type { Officer, CreateOfficerInput } from '../types';
 
 /**
@@ -22,17 +22,45 @@ export async function createOfficer(
     throw new Error('Officer rank is required.');
   }
 
-  const result = await db.executeAsync(
-    `INSERT INTO officers (service_number, full_name, rank)
-     VALUES (?, ?, ?)`,
-    [serviceNumber, fullName, rank],
-  );
+  try {
+    const result = await db.executeAsync(
+      `INSERT INTO officers (service_number, full_name, rank)
+       VALUES (?, ?, ?)`,
+      [serviceNumber, fullName, rank],
+    );
 
-  if (result.insertId === undefined) {
-    throw new Error('Unable to register officer.');
+    if (result.insertId === undefined) {
+      throw new Error('Unable to register officer. Please try again.');
+    }
+
+    return result.insertId;
+  } catch (error: unknown) {
+    const errorMessage =
+      error instanceof Error
+        ? error.message
+        : String(error);
+
+    if (
+      errorMessage.includes(
+        'UNIQUE constraint failed: officers.service_number',
+      )
+    ) {
+      throw new Error(
+        'This service number is already registered. Please check the number and try again.',
+      );
+    }
+
+    if (
+      error instanceof Error &&
+      error.message === 'Unable to register officer. Please try again.'
+    ) {
+      throw error;
+    }
+
+    throw new Error(
+      'Unable to register officer. Please check the details and try again.',
+    );
   }
-
-  return result.insertId;
 }
 
 /**
@@ -81,7 +109,6 @@ export async function deactivateOfficer(id: number): Promise<void> {
     [id],
   );
 }
-
 
 /**
  * Retrieves all deactivated officers.

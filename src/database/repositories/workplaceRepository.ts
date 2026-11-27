@@ -30,17 +30,47 @@ export async function createWorkplace(
     throw new Error('Workplace name is required.');
   }
 
-  const result = await db.executeAsync(
-    `INSERT INTO workplaces (name, description)
-     VALUES (?, ?)`,
-    [name, description],
-  );
+  try {
+    const existingWorkplace = await db.executeAsync<{ id: number }>(
+      `SELECT id
+       FROM workplaces
+       WHERE LOWER(TRIM(name)) = LOWER(?)
+       LIMIT 1`,
+      [name],
+    );
 
-  if (result.insertId === undefined) {
-    throw new Error('Unable to create workplace.');
+    if (existingWorkplace.rows.length > 0) {
+      throw new Error(
+        'A workplace with this name already exists. Please use a different name.',
+      );
+    }
+
+    const result = await db.executeAsync(
+      `INSERT INTO workplaces (name, description)
+       VALUES (?, ?)`,
+      [name, description],
+    );
+
+    if (result.insertId === undefined) {
+      throw new Error('Unable to create workplace. Please try again.');
+    }
+
+    return result.insertId;
+  } catch (error: unknown) {
+    if (
+      error instanceof Error &&
+      (
+        error.message.includes('already exists') ||
+        error.message.includes('Unable to create workplace')
+      )
+    ) {
+      throw error;
+    }
+
+    throw new Error(
+      'Unable to create workplace. Please check the details and try again.',
+    );
   }
-
-  return result.insertId;
 }
 
 /**
@@ -91,7 +121,6 @@ export async function deactivateWorkplace(
     [id],
   );
 }
-
 
 /**
  * Retrieves all deactivated workplaces.

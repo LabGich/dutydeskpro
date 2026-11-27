@@ -1,12 +1,23 @@
 
-import React from 'react';
+import React, { useCallback, useState } from 'react';
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+
+import type { RootTabParamList } from '../../navigation/navigation.types';
+
 import {
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+  getDashboardStats,
+  getTodaysDutyOverview,
+  getRecentDutyAllocations,
+  type DashboardStats,
+  type TodaysDutyOverview,
+  type RecentDutyAllocation,
+} from '../../database/repositories/dashboardRepository';
 
 import styles from './DashboardScreen.styles';
+
+type DashboardNavigationProp = BottomTabNavigationProp<RootTabParamList>;
 
 type MetricCardProps = {
   label: string;
@@ -15,12 +26,7 @@ type MetricCardProps = {
   icon: string;
 };
 
-function MetricCard({
-  label,
-  value,
-  description,
-  icon,
-}: MetricCardProps) {
+function MetricCard({ label, value, description, icon }: MetricCardProps) {
   return (
     <View style={styles.metricCard}>
       <View style={styles.metricTop}>
@@ -29,9 +35,7 @@ function MetricCard({
       </View>
 
       <Text style={styles.metricLabel}>{label}</Text>
-      <Text style={styles.metricDescription}>
-        {description}
-      </Text>
+      <Text style={styles.metricDescription}>{description}</Text>
     </View>
   );
 }
@@ -40,36 +44,110 @@ type ModuleCardProps = {
   title: string;
   description: string;
   icon: string;
+  onPress: () => void;
 };
 
-function ModuleCard({
-  title,
-  description,
-  icon,
-}: ModuleCardProps) {
+function ModuleCard({ title, description, icon, onPress }: ModuleCardProps) {
   return (
-    <View style={styles.moduleCard}>
+    <Pressable
+      style={({ pressed }) => [styles.moduleCard, pressed && { opacity: 0.75 }]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${title}`}
+    >
       <View style={styles.moduleIconContainer}>
         <Text style={styles.moduleIcon}>{icon}</Text>
       </View>
 
       <View style={styles.moduleContent}>
         <Text style={styles.moduleTitle}>{title}</Text>
-        <Text style={styles.moduleDescription}>
-          {description}
-        </Text>
+        <Text style={styles.moduleDescription}>{description}</Text>
       </View>
 
       <View style={styles.comingSoon}>
-        <Text style={styles.comingSoonText}>
-          Coming soon
-        </Text>
+        <Text style={styles.comingSoonText}>Open</Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
+function getLocalDate(): string {
+  const now = new Date();
+
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+
+  return `${year}-${month}-${day}`;
+}
+
+function formatDisplayDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+
+  const parsedDate = new Date(year, month - 1, day);
+
+  return parsedDate.toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
 export default function DashboardScreen() {
+  const navigation = useNavigation<DashboardNavigationProp>();
+
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+
+  const [todayOverview, setTodayOverview] = useState<TodaysDutyOverview | null>(
+    null,
+  );
+
+  const [todayDate, setTodayDate] = useState('');
+
+  const [recentAllocations, setRecentAllocations] = useState<
+    RecentDutyAllocation[] | null
+  >(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      let isMounted = true;
+
+      async function loadDashboard() {
+        try {
+          const currentDate = getLocalDate();
+
+          const [dashboardStats, dutyOverview, recentDuties] =
+            await Promise.all([
+              getDashboardStats(),
+              getTodaysDutyOverview(currentDate),
+              getRecentDutyAllocations(),
+            ]);
+
+          if (isMounted) {
+            setStats(dashboardStats);
+            setTodayOverview(dutyOverview);
+            setTodayDate(currentDate);
+            setRecentAllocations(recentDuties);
+          }
+        } catch {
+          if (isMounted) {
+            Alert.alert(
+              'Dashboard',
+              'Unable to load dashboard information. Please try again.',
+            );
+          }
+        }
+      }
+
+      loadDashboard();
+
+      return () => {
+        isMounted = false;
+      };
+    }, []),
+  );
+
   return (
     <ScrollView
       style={styles.container}
@@ -83,12 +161,8 @@ export default function DashboardScreen() {
           </View>
 
           <View>
-            <Text style={styles.brandName}>
-              DutyDeskPro
-            </Text>
-            <Text style={styles.brandSubtitle}>
-              Duty Allocation Management
-            </Text>
+            <Text style={styles.brandName}>DutyDeskPro</Text>
+            <Text style={styles.brandSubtitle}>Duty Allocation Management</Text>
           </View>
         </View>
 
@@ -99,17 +173,13 @@ export default function DashboardScreen() {
       </View>
 
       <View style={styles.welcomeCard}>
-        <Text style={styles.welcomeEyebrow}>
-          DUTY MANAGEMENT SYSTEM
-        </Text>
+        <Text style={styles.welcomeEyebrow}>DUTY MANAGEMENT SYSTEM</Text>
 
-        <Text style={styles.welcomeTitle}>
-          Welcome to DutyDeskPro
-        </Text>
+        <Text style={styles.welcomeTitle}>Welcome to DutyDeskPro</Text>
 
         <Text style={styles.welcomeDescription}>
-          Manage officers, organize workplaces and prepare
-          daily duty allocations from one place.
+          Manage officers, organize workplaces and prepare daily duty
+          allocations from one place.
         </Text>
 
         <View style={styles.welcomeFooter}>
@@ -120,46 +190,181 @@ export default function DashboardScreen() {
         </View>
       </View>
 
+      {/* General application statistics */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Overview</Text>
-          <Text style={styles.sectionCaption}>
-            Your current records
-          </Text>
+          <Text style={styles.sectionCaption}>Your current records</Text>
         </View>
 
         <View style={styles.metricsGrid}>
           <MetricCard
             icon="01"
-            value="0"
+            value={stats ? String(stats.officers) : '—'}
             label="Officers"
-            description="Registered personnel"
+            description="Active registered personnel"
           />
 
           <MetricCard
             icon="02"
-            value="0"
+            value={stats ? String(stats.workplaces) : '—'}
             label="Workplaces"
-            description="Duty locations"
+            description="Active duty locations"
           />
 
           <MetricCard
             icon="03"
-            value="0"
+            value={stats ? String(stats.allocations) : '—'}
             label="Allocations"
-            description="Duties prepared"
+            description="Saved duty rosters"
           />
         </View>
       </View>
 
+      {/* Today's duty overview */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            Management
-          </Text>
+          <Text style={styles.sectionTitle}>Today's Duty Overview</Text>
+
           <Text style={styles.sectionCaption}>
-            Application modules
+            {todayDate ? formatDisplayDate(todayDate) : 'Loading date...'}
           </Text>
+        </View>
+
+        <View style={styles.metricsGrid}>
+          <MetricCard
+            icon="TODAY"
+            value={
+              todayOverview ? String(todayOverview.totalOfficersAssigned) : '—'
+            }
+            label="Officers Assigned"
+            description="Total assigned today"
+          />
+
+          <MetricCard
+            icon="DAY"
+            value={todayOverview ? String(todayOverview.day.rosterCount) : '—'}
+            label="Day Rosters"
+            description={
+              todayOverview
+                ? `${todayOverview.day.officerCount} officers assigned`
+                : 'Loading duty information'
+            }
+          />
+
+          <MetricCard
+            icon="NIGHT"
+            value={
+              todayOverview ? String(todayOverview.night.rosterCount) : '—'
+            }
+            label="Night Rosters"
+            description={
+              todayOverview
+                ? `${todayOverview.night.officerCount} officers assigned`
+                : 'Loading duty information'
+            }
+          />
+        </View>
+
+        {todayOverview && (
+          <View style={styles.modulesContainer}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.moduleCard,
+                pressed && { opacity: 0.75 },
+              ]}
+              onPress={() => navigation.navigate('Allocations')}
+              accessibilityRole="button"
+              accessibilityLabel="Open today's duty allocations"
+            >
+              <View style={styles.moduleIconContainer}>
+                <Text style={styles.moduleIcon}>GO</Text>
+              </View>
+
+              <View style={styles.moduleContent}>
+                <Text style={styles.moduleTitle}>Manage Today's Duties</Text>
+
+                <Text style={styles.moduleDescription}>
+                  View or prepare today's duty allocations.
+                </Text>
+              </View>
+
+              <View style={styles.comingSoon}>
+                <Text style={styles.comingSoonText}>Open</Text>
+              </View>
+            </Pressable>
+          </View>
+        )}
+      </View>
+
+      {/* Recent duty allocations */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Recent Duty Allocations</Text>
+
+          <Text style={styles.sectionCaption}>Latest 5 saved rosters</Text>
+        </View>
+
+        <View style={styles.modulesContainer}>
+          {recentAllocations === null ? (
+            <Text style={styles.sectionCaption}>
+              Loading recent allocations...
+            </Text>
+          ) : recentAllocations.length === 0 ? (
+            <Text style={styles.sectionCaption}>
+              No duty allocations have been saved yet.
+            </Text>
+          ) : (
+            recentAllocations.map(allocation => (
+              <Pressable
+                key={allocation.id}
+                style={({ pressed }) => [
+                  styles.moduleCard,
+                  pressed && { opacity: 0.75 },
+                ]}
+                onPress={() =>
+                  navigation.navigate('History', {
+                    rosterId: allocation.id,
+                  })
+                }
+                accessibilityRole="button"
+                accessibilityLabel={`Open history for ${allocation.shift_type} duty at ${allocation.main_place}`}
+              >
+                <View style={styles.moduleIconContainer}>
+                  <Text style={styles.moduleIcon}>
+                    {allocation.shift_type === 'DAY' ? 'DAY' : 'NIGHT'}
+                  </Text>
+                </View>
+
+                <View style={styles.moduleContent}>
+                  <Text style={styles.moduleTitle}>
+                    {formatDisplayDate(allocation.duty_date)}
+                  </Text>
+
+                  <Text style={styles.moduleDescription}>
+                    {allocation.shift_type === 'DAY' ? 'Day' : 'Night'} Duty
+                    {' · '}
+                    {allocation.main_place}
+                    {' · '}
+                    {allocation.officer_count}{' '}
+                    {allocation.officer_count === 1 ? 'officer' : 'officers'}
+                  </Text>
+                </View>
+
+                <View style={styles.comingSoon}>
+                  <Text style={styles.comingSoonText}>Open History</Text>
+                </View>
+              </Pressable>
+            ))
+          )}
+        </View>
+      </View>
+
+      {/* Management shortcuts */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Management</Text>
+          <Text style={styles.sectionCaption}>Application modules</Text>
         </View>
 
         <View style={styles.modulesContainer}>
@@ -167,24 +372,28 @@ export default function DashboardScreen() {
             icon="01"
             title="Officer Management"
             description="Register and manage officer records."
+            onPress={() => navigation.navigate('Officers')}
           />
 
           <ModuleCard
             icon="02"
             title="Workplace Management"
             description="Create and organize duty locations."
+            onPress={() => navigation.navigate('Workplaces')}
           />
 
           <ModuleCard
             icon="03"
             title="Duty Allocations"
             description="Prepare day and night duty rosters."
+            onPress={() => navigation.navigate('Allocations')}
           />
 
           <ModuleCard
             icon="04"
             title="Allocation History"
             description="Review and manage previous rosters."
+            onPress={() => navigation.navigate('History')}
           />
         </View>
       </View>
@@ -196,9 +405,7 @@ export default function DashboardScreen() {
           Professional duty allocation management
         </Text>
 
-        <Text style={styles.footerVersion}>
-          Version 1.0.0 · Local mode
-        </Text>
+        <Text style={styles.footerVersion}>Version 1.0.0 · Local mode</Text>
       </View>
     </ScrollView>
   );

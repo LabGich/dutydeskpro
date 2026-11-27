@@ -1,3 +1,4 @@
+
 import { getDatabase } from '../database';
 
 import type {
@@ -5,6 +6,9 @@ import type {
   DutyRoster,
   DutyRosterAssignment,
 } from '../types';
+
+const INACTIVE_ASSIGNMENT_ERROR =
+  'OFFICER_OR_WORKPLACE_INACTIVE_OR_NOT_FOUND';
 
 /**
  * Validates and normalises duty roster information.
@@ -38,7 +42,9 @@ function validateRosterInput(input: CreateDutyRosterInput) {
     throw new Error('Add at least one officer to the roster.');
   }
 
-  const officerIds = input.assignments.map(assignment => assignment.officer_id);
+  const officerIds = input.assignments.map(
+    assignment => assignment.officer_id,
+  );
 
   if (new Set(officerIds).size !== officerIds.length) {
     throw new Error(
@@ -70,7 +76,8 @@ function validateRosterInput(input: CreateDutyRosterInput) {
  * Converts database errors into understandable messages.
  */
 function getRosterErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : '';
+  const message =
+    error instanceof Error ? error.message : String(error);
 
   if (message.includes('OFFICER_ALREADY_ASSIGNED_FOR_DATE')) {
     return (
@@ -79,9 +86,7 @@ function getRosterErrorMessage(error: unknown): string {
     );
   }
 
-  if (
-    message.includes('An officer or workplace does not exist or is inactive.')
-  ) {
+  if (message.includes(INACTIVE_ASSIGNMENT_ERROR)) {
     return (
       'One or more selected officers or workplaces are no longer active. ' +
       'Please refresh your selections and try again.'
@@ -93,6 +98,36 @@ function getRosterErrorMessage(error: unknown): string {
   }
 
   return 'Unable to save the duty roster. Please check your selections and try again.';
+}
+
+/**
+ * Inserts an assignment only when its officer and workplace are active.
+ * Must be called inside the existing database transaction.
+ */
+async function insertActiveAssignment(
+  tx: Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0],
+  rosterId: number,
+  officerId: number,
+  workplaceId: number,
+): Promise<void> {
+  const result = await tx.executeAsync(
+    `INSERT INTO duty_assignments (
+       roster_id,
+       officer_id,
+       workplace_id
+     )
+     SELECT ?, o.id, w.id
+     FROM officers o
+     INNER JOIN workplaces w ON w.id = ?
+     WHERE o.id = ?
+       AND o.is_active = 1
+       AND w.is_active = 1`,
+    [rosterId, workplaceId, officerId],
+  );
+
+  if (result.rowsAffected !== 1) {
+    throw new Error(INACTIVE_ASSIGNMENT_ERROR);
+  }
 }
 
 /**
@@ -130,14 +165,12 @@ export async function createDutyRoster(
         throw new Error('Unable to create duty roster.');
       }
 
-      for (const assignment of input.assignments) {
-        await tx.executeAsync(
-          `INSERT INTO duty_assignments (
-      roster_id,
-      officer_id,
-      workplace_id
-    ) VALUES (?, ?, ?)`,
-          [rosterId, assignment.officer_id, assignment.workplace_id],
+      for (const assignment of validated.assignments) {
+        await insertActiveAssignment(
+          tx,
+          rosterId,
+          assignment.officer_id,
+          assignment.workplace_id,
         );
       }
 
@@ -167,14 +200,12 @@ export async function updateDutyRoster(
 
   try {
     await db.transaction(async tx => {
-      // Remove only the assignments belonging to this roster.
       await tx.executeAsync(
         `DELETE FROM duty_assignments
          WHERE roster_id = ?`,
         [rosterId],
       );
 
-      // Update the roster information.
       const updateResult = await tx.executeAsync(
         `UPDATE duty_rosters
          SET duty_date = ?,
@@ -196,15 +227,12 @@ export async function updateDutyRoster(
         throw new Error('ROSTER_NOT_FOUND');
       }
 
-      // Insert the revised assignments.
-      for (const assignment of input.assignments) {
-        await tx.executeAsync(
-          `INSERT INTO duty_assignments (
-      roster_id,
-      officer_id,
-      workplace_id
-    ) VALUES (?, ?, ?)`,
-          [rosterId, assignment.officer_id, assignment.workplace_id],
+      for (const assignment of validated.assignments) {
+        await insertActiveAssignment(
+          tx,
+          rosterId,
+          assignment.officer_id,
+          assignment.workplace_id,
         );
       }
     });
@@ -227,7 +255,6 @@ export async function deleteDutyRoster(rosterId: number): Promise<void> {
 
   try {
     await db.transaction(async tx => {
-      // Delete child assignments first because of foreign keys.
       await tx.executeAsync(
         `DELETE FROM duty_assignments
          WHERE roster_id = ?`,
@@ -272,7 +299,6 @@ export async function getAllDutyRosters(): Promise<DutyRoster[]> {
  * Retrieves officer IDs already assigned to any roster
  * on a particular date, regardless of shift or workplace.
  */
-
 export async function getOfficerIdsAssignedOnDate(
   dutyDate: string,
   excludeRosterId?: number,

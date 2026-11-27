@@ -1,5 +1,10 @@
-
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import type {
+  BottomTabNavigationProp,
+  RouteProp,
+} from '@react-navigation/bottom-tabs';
+import type { RootTabParamList } from '../../navigation/navigation.types';
 import {
   ActivityIndicator,
   Alert,
@@ -47,6 +52,10 @@ function formatDutyDate(date: string): string {
 }
 
 export default function HistoryScreen() {
+  const navigation =
+    useNavigation<BottomTabNavigationProp<RootTabParamList, 'History'>>();
+
+  const route = useRoute<RouteProp<RootTabParamList, 'History'>>();
   const [rosters, setRosters] = useState<DutyRoster[]>([]);
 
   const [assignmentsByRoster, setAssignmentsByRoster] = useState<
@@ -75,9 +84,9 @@ export default function HistoryScreen() {
     null,
   );
 
-  const [editAssignments, setEditAssignments] = useState<
-    DutyAssignmentInput[]
-  >([]);
+  const [editAssignments, setEditAssignments] = useState<DutyAssignmentInput[]>(
+    [],
+  );
 
   const [unavailableOfficerIds, setUnavailableOfficerIds] = useState<number[]>(
     [],
@@ -143,10 +152,32 @@ export default function HistoryScreen() {
     }
   };
 
-  const refreshUnavailableOfficers = async (
-    date: string,
-    rosterId: number,
-  ) => {
+  useEffect(() => {
+    const requestedRosterId = route.params?.rosterId;
+
+    if (requestedRosterId == null || loading) {
+      return;
+    }
+
+    const rosterExists = rosters.some(
+      roster => roster.id === requestedRosterId,
+    );
+
+    if (rosterExists) {
+      void handleToggleRoster(requestedRosterId);
+    } else {
+      Alert.alert(
+        'Roster not found',
+        'The selected duty roster could not be found in history.',
+      );
+    }
+
+    // Clear the parameter so ordinary visits to History
+    // do not repeatedly reopen the previously selected roster.
+    navigation.setParams({ rosterId: undefined });
+  }, [route.params?.rosterId, rosters, loading]);
+
+  const refreshUnavailableOfficers = async (date: string, rosterId: number) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       setUnavailableOfficerIds([]);
       return;
@@ -167,12 +198,13 @@ export default function HistoryScreen() {
 
   const handleEditRoster = async (roster: DutyRoster) => {
     try {
-      const [activeOfficers, activeWorkplaces, assignments] =
-        await Promise.all([
+      const [activeOfficers, activeWorkplaces, assignments] = await Promise.all(
+        [
           getAllOfficers(),
           getAllWorkplaces(),
           getDutyRosterAssignments(roster.id),
-        ]);
+        ],
+      );
 
       setOfficers(activeOfficers);
       setWorkplaces(activeWorkplaces);
@@ -315,7 +347,10 @@ export default function HistoryScreen() {
 
       setEditingRosterId(null);
 
-      Alert.alert('Roster updated', 'The duty roster was updated successfully.');
+      Alert.alert(
+        'Roster updated',
+        'The duty roster was updated successfully.',
+      );
     } catch (error) {
       console.error('Unable to update duty roster:', error);
 
@@ -379,9 +414,7 @@ export default function HistoryScreen() {
 
               Alert.alert(
                 'Unable to delete roster',
-                error instanceof Error
-                  ? error.message
-                  : 'Please try again.',
+                error instanceof Error ? error.message : 'Please try again.',
               );
             }
           },
@@ -398,9 +431,7 @@ export default function HistoryScreen() {
     const inactiveOrMissingAssignment = editAssignments.some(
       assignment =>
         !officers.some(officer => officer.id === assignment.officer_id) ||
-        !workplaces.some(
-          workplace => workplace.id === assignment.workplace_id,
-        ),
+        !workplaces.some(workplace => workplace.id === assignment.workplace_id),
     );
 
     return (
@@ -522,9 +553,7 @@ export default function HistoryScreen() {
             <View style={styles.optionList}>
               {officers.map(officer => {
                 const alreadyAdded = selectedOfficerIds.includes(officer.id);
-                const unavailable = unavailableOfficerIds.includes(
-                  officer.id,
-                );
+                const unavailable = unavailableOfficerIds.includes(officer.id);
 
                 return (
                   <Pressable
@@ -552,8 +581,8 @@ export default function HistoryScreen() {
                       {alreadyAdded
                         ? 'Already added'
                         : unavailable
-                          ? 'Already assigned on this date'
-                          : 'Tap to add'}
+                        ? 'Already assigned on this date'
+                        : 'Tap to add'}
                     </Text>
                   </Pressable>
                 );
@@ -633,9 +662,7 @@ export default function HistoryScreen() {
 
         {editAssignments.length > 0 && workplaces.length > 0 ? (
           <View style={styles.fieldContainer}>
-            <Text style={styles.sectionLabel}>
-              Change Assigned Workplaces
-            </Text>
+            <Text style={styles.sectionLabel}>Change Assigned Workplaces</Text>
 
             {editAssignments.map(assignment => {
               const officer = officers.find(
@@ -687,8 +714,8 @@ export default function HistoryScreen() {
 
         {inactiveOrMissingAssignment ? (
           <Text style={{ color: colors.warning, fontSize: 12, marginTop: 8 }}>
-            Some existing assignments refer to inactive officers or
-            workplaces. Remove those assignments before saving.
+            Some existing assignments refer to inactive officers or workplaces.
+            Remove those assignments before saving.
           </Text>
         ) : null}
 
