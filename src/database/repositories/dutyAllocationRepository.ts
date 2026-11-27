@@ -1,0 +1,121 @@
+
+import { getDatabase } from '../database';
+import type { CreateDutyRosterInput } from '../types';
+
+/**
+ * Creates a duty roster and all its officer assignments.
+ *
+ * Everything is saved in one transaction.
+ * If any assignment fails, the entire operation rolls back.
+ */
+export async function createDutyRoster(
+  input: CreateDutyRosterInput,
+): Promise<number> {
+  const db = getDatabase();
+
+  const mainPlace = input.main_place.trim();
+  const dutyDate = input.duty_date.trim();
+
+  if (!mainPlace) {
+    throw new Error('Main place is required.');
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate)) {
+    throw new Error('Duty date must use YYYY-MM-DD format.');
+  }
+
+  const parsedDate = new Date(`${dutyDate}T00:00:00Z`);
+
+  if (
+    Number.isNaN(parsedDate.getTime()) ||
+    parsedDate.toISOString().slice(0, 10) !== dutyDate
+  ) {
+    throw new Error('Please provide a valid duty date.');
+  }
+
+  if (!['DAY', 'NIGHT'].includes(input.shift_type)) {
+    throw new Error('Invalid duty shift.');
+  }
+
+  if (input.assignments.length === 0) {
+    throw new Error('Add at least one officer to the roster.');
+  }
+
+  // Prevent duplicate officers before starting the transaction.
+  const officerIds = input.assignments.map(
+    assignment => assignment.officer_id,
+  );
+
+  if (new Set(officerIds).size !== officerIds.length) {
+    throw new Error(
+      'An officer cannot be assigned more than once in the same roster.',
+    );
+  }
+
+  // Validate assignment IDs.
+  for (const assignment of input.assignments) {
+    if (
+      !Number.isInteger(assignment.officer_id) ||
+      assignment.officer_id <= 0 ||
+      !Number.isInteger(assignment.workplace_id) ||
+      assignment.workplace_id <= 0
+    ) {
+      throw new Error('Invalid officer or workplace selection.');
+    }
+  }
+
+  return db.transaction(async tx => {
+    // Create the roster first.
+    const rosterResult = tx.execute(
+      `INSERT INTO duty_rosters (
+        duty_date,
+        shift_type,
+        main_place,
+        notes
+      ) VALUES (?, ?, ?, ?)`,
+      [
+        dutyDate,
+        input.shift_type,
+        mainPlace,
+        input.notes?.trim() || null,
+      ],
+    );
+
+    const rosterId = rosterResult.insertId;
+
+    if (rosterId === undefined) {
+      throw new Error('Unable to create duty roster.');
+    }
+
+    // Add each officer to the selected workplace.
+    for (const assignment of input.assignments) {
+      const result = await tx.executeAsync(
+        `INSERT INTO duty_assignments (
+          roster_id,
+          officer_id,
+          workplace_id
+        )
+        SELECT ?, o.id, w.id
+        FROM officers o
+        CROSS JOIN workplaces w
+        WHERE o.id = ?
+          AND o.is_active = 1
+          AND w.id = ?
+          AND w.is_active = 1`,
+        [
+          rosterId,
+          assignment.officer_id,
+          assignment.workplace_id,
+        ],
+      );
+
+      if (result.rowsAffected !== 1) {
+        throw new Error(
+          'An officer or workplace does not exist or is inactive.',
+        );
+      }
+    }
+
+    return rosterId;
+  });
+}
