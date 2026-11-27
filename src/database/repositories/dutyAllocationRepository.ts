@@ -1,4 +1,3 @@
-
 import { getDatabase } from '../database';
 import type {
   CreateDutyRosterInput,
@@ -46,9 +45,7 @@ export async function createDutyRoster(
   }
 
   // Prevent duplicate officers before starting the transaction.
-  const officerIds = input.assignments.map(
-    assignment => assignment.officer_id,
-  );
+  const officerIds = input.assignments.map(assignment => assignment.officer_id);
 
   if (new Set(officerIds).size !== officerIds.length) {
     throw new Error(
@@ -68,33 +65,29 @@ export async function createDutyRoster(
     }
   }
 
-  return db.transaction(async tx => {
-    // Create the roster first.
-    const rosterResult = tx.execute(
-      `INSERT INTO duty_rosters (
+  try {
+    return db.transaction(async tx => {
+      // Create the roster first.
+      const rosterResult = tx.execute(
+        `INSERT INTO duty_rosters (
         duty_date,
         shift_type,
         main_place,
         notes
       ) VALUES (?, ?, ?, ?)`,
-      [
-        dutyDate,
-        input.shift_type,
-        mainPlace,
-        input.notes?.trim() || null,
-      ],
-    );
+        [dutyDate, input.shift_type, mainPlace, input.notes?.trim() || null],
+      );
 
-    const rosterId = rosterResult.insertId;
+      const rosterId = rosterResult.insertId;
 
-    if (rosterId === undefined) {
-      throw new Error('Unable to create duty roster.');
-    }
+      if (rosterId === undefined) {
+        throw new Error('Unable to create duty roster.');
+      }
 
-    // Add each officer to the selected workplace.
-    for (const assignment of input.assignments) {
-      const result = await tx.executeAsync(
-        `INSERT INTO duty_assignments (
+      // Add each officer to the selected workplace.
+      for (const assignment of input.assignments) {
+        const result = await tx.executeAsync(
+          `INSERT INTO duty_assignments (
           roster_id,
           officer_id,
           workplace_id
@@ -106,22 +99,31 @@ export async function createDutyRoster(
           AND o.is_active = 1
           AND w.id = ?
           AND w.is_active = 1`,
-        [
-          rosterId,
-          assignment.officer_id,
-          assignment.workplace_id,
-        ],
-      );
-
-      if (result.rowsAffected !== 1) {
-        throw new Error(
-          'An officer or workplace does not exist or is inactive.',
+          [rosterId, assignment.officer_id, assignment.workplace_id],
         );
+
+        if (result.rowsAffected !== 1) {
+          throw new Error(
+            'An officer or workplace does not exist or is inactive.',
+          );
+        }
       }
+
+      return rosterId;
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+
+    if (message.includes('OFFICER_ALREADY_ASSIGNED_FOR_SHIFT')) {
+      throw new Error(
+        'One or more officers are already assigned to another workplace for this date and shift. Each officer can only have one workplace assignment per shift.',
+      );
     }
 
-    return rosterId;
-  });
+    throw new Error(
+      'Unable to save the duty roster. Please check your selections and try again.',
+    );
+  }
 }
 
 /**

@@ -110,4 +110,64 @@ export async function runMigrations(
       },
     ]);
   }
+
+  // Migration 3: Prevent an officer from being assigned
+  // to multiple workplaces on the same date and shift.
+  if (currentVersion < 3) {
+    await db.executeBatchAsync([
+      {
+        query: `
+          CREATE TRIGGER IF NOT EXISTS prevent_duplicate_officer_shift_insert
+          BEFORE INSERT ON duty_assignments
+          FOR EACH ROW
+          WHEN EXISTS (
+            SELECT 1
+            FROM duty_assignments existing
+            INNER JOIN duty_rosters existing_roster
+              ON existing_roster.id = existing.roster_id
+            INNER JOIN duty_rosters new_roster
+              ON new_roster.id = NEW.roster_id
+            WHERE existing.officer_id = NEW.officer_id
+              AND existing_roster.duty_date = new_roster.duty_date
+              AND existing_roster.shift_type = new_roster.shift_type
+          )
+          BEGIN
+            SELECT RAISE(
+              ABORT,
+              'OFFICER_ALREADY_ASSIGNED_FOR_SHIFT'
+            );
+          END;
+        `,
+      },
+      {
+        query: `
+          CREATE TRIGGER IF NOT EXISTS prevent_duplicate_officer_shift_update
+          BEFORE UPDATE OF roster_id, officer_id
+          ON duty_assignments
+          FOR EACH ROW
+          WHEN EXISTS (
+            SELECT 1
+            FROM duty_assignments existing
+            INNER JOIN duty_rosters existing_roster
+              ON existing_roster.id = existing.roster_id
+            INNER JOIN duty_rosters new_roster
+              ON new_roster.id = NEW.roster_id
+            WHERE existing.officer_id = NEW.officer_id
+              AND existing_roster.duty_date = new_roster.duty_date
+              AND existing_roster.shift_type = new_roster.shift_type
+              AND existing.id != OLD.id
+          )
+          BEGIN
+            SELECT RAISE(
+              ABORT,
+              'OFFICER_ALREADY_ASSIGNED_FOR_SHIFT'
+            );
+          END;
+        `,
+      },
+      {
+        query: 'PRAGMA user_version = 3',
+      },
+    ]);
+  }
 }
