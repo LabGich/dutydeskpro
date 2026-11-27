@@ -261,6 +261,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
+  storageTestButton: {
+  backgroundColor: colors.primary,
+  borderRadius: 12,
+  paddingVertical: 15,
+  alignItems: 'center',
+  justifyContent: 'center',
+  marginTop: 5,
+},
+
+storageTestButtonText: {
+  color: colors.white,
+  fontSize: 13,
+  fontWeight: '800',
+},
+
   footer: {
     alignItems: 'center',
     paddingTop: 10,

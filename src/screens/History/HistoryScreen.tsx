@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type {
   BottomTabNavigationProp,
-  RouteProp,
 } from '@react-navigation/bottom-tabs';
+import type { RouteProp } from '@react-navigation/native';
 import type { RootTabParamList } from '../../navigation/navigation.types';
 import {
   ActivityIndicator,
