@@ -60,23 +60,45 @@ export default function App() {
           </NavigationContainer>
         ) : (
           <View style={styles.loadingContainer}>
-            {databaseError ? (
-              <Text style={styles.errorText}>
-                Unable to initialise the database.
-                Please restart DutyDeskPro.
-              </Text>
-            ) : (
-              <>
-                <ActivityIndicator
-                  size="large"
-                  color={colors.primary}
-                />
+            <View style={styles.loadingBrand}>
+              <View style={styles.loadingLogo}>
+                <Text style={styles.loadingLogoText}>D</Text>
+              </View>
 
-                <Text style={styles.loadingText}>
-                  Preparing DutyDeskPro...
+              <Text style={styles.loadingBrandName}>
+                DutyDeskPro
+              </Text>
+
+              <Text style={styles.loadingBrandSubtitle}>
+                DUTY ALLOCATION MANAGEMENT
+              </Text>
+
+              <View style={styles.loadingAccent} />
+            </View>
+
+            <View style={styles.loadingIndicatorContainer}>
+              {databaseError ? (
+                <Text style={styles.errorText}>
+                  Unable to initialise the database.
+                  Please restart DutyDeskPro.
                 </Text>
-              </>
-            )}
+              ) : (
+                <>
+                  <ActivityIndicator
+                    size="large"
+                    color={colors.primary}
+                  />
+
+                  <Text style={styles.loadingText}>
+                    Preparing your workspace...
+                  </Text>
+                </>
+              )}
+            </View>
+
+            <Text style={styles.loadingFooter}>
+              PROFESSIONAL DUTY MANAGEMENT
+            </Text>
           </View>
         )}
       </SafeAreaView>
