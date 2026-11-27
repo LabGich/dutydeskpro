@@ -185,21 +185,200 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   workplaceSummary: {
-  marginTop: 5,
-  marginBottom: 5,
-},
-workplaceSummaryLabel: {
-  fontSize: 11,
-  fontWeight: '700',
-  color: colors.textSecondary,
-  marginBottom: 3,
-},
-workplaceSummaryText: {
-  fontSize: 13,
-  fontWeight: '600',
-  color: colors.primary,
-  lineHeight: 19,
-},
+    marginTop: 5,
+    marginBottom: 5,
+  },
+  workplaceSummaryLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textSecondary,
+    marginBottom: 3,
+  },
+  workplaceSummaryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.primary,
+    lineHeight: 19,
+  },
+
+  // Roster actions
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
+  },
+  actionButton: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editButton: {
+    backgroundColor: colors.primary,
+  },
+  deleteButton: {
+    backgroundColor: colors.danger,
+  },
+  actionButtonText: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  // Edit form
+  editForm: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    padding: 16,
+    backgroundColor: colors.surface,
+  },
+  editFormTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 16,
+  },
+  fieldContainer: {
+    marginBottom: 16,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 7,
+  },
+  textInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 14,
+    color: colors.text,
+    backgroundColor: colors.background,
+  },
+  textArea: {
+    minHeight: 85,
+    textAlignVertical: 'top',
+  },
+  selectorRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  selectorButton: {
+    flex: 1,
+    paddingVertical: 11,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 9,
+    alignItems: 'center',
+    backgroundColor: colors.background,
+  },
+  selectorButtonActive: {
+    backgroundColor: colors.primaryLight,
+    borderColor: colors.primary,
+  },
+  selectorButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  selectorButtonTextActive: {
+    color: colors.primary,
+  },
+  optionList: {
+    gap: 8,
+  },
+  optionButton: {
+    padding: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 9,
+    backgroundColor: colors.background,
+  },
+  optionButtonActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight,
+  },
+  optionTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  optionTitleActive: {
+    color: colors.primary,
+  },
+  optionSubtitle: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 3,
+  },
+  unavailableOption: {
+    opacity: 0.45,
+  },
+  sectionLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 9,
+  },
+  selectedAssignments: {
+    marginTop: 16,
+    padding: 12,
+    borderRadius: 9,
+    backgroundColor: colors.background,
+  },
+  selectedAssignmentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  selectedAssignmentDetails: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  removeButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 7,
+    backgroundColor: colors.muted,
+  },
+  removeButtonText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.danger,
+  },
+  formButtonRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 20,
+  },
+  formButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 13,
+    borderRadius: 9,
+  },
+  saveButton: {
+    backgroundColor: colors.primary,
+  },
+  cancelButton: {
+    backgroundColor: colors.muted,
+  },
+  formButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.white,
+  },
+  cancelButtonText: {
+    color: colors.text,
+  },
 });
 
 export default styles;

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   ActivityIndicator,
   Alert,
@@ -96,45 +97,69 @@ export default function AllocationsScreen() {
     loadData();
   }, [loadData]);
 
-  useEffect(() => {
-    let active = true;
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate)) {
-      setOfficersAlreadyAssigned([]);
-      setSavedWorkplaceCounts({});
-      return;
-    }
-
-    Promise.all([
-      getOfficerIdsAssignedOnDate(dutyDate),
-      getWorkplaceAssignmentCounts(dutyDate),
-    ])
-      .then(([officerIds, workplaceCounts]) => {
-        if (active) {
-          setOfficersAlreadyAssigned(officerIds);
-          setSavedWorkplaceCounts(workplaceCounts);
+      const loadDailyAllocationInfo = async () => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate)) {
+          setOfficersAlreadyAssigned([]);
+          setSavedWorkplaceCounts({});
+          return;
         }
-      })
-      .catch(error => {
-        console.error('Unable to load daily allocation information:', error);
 
-        if (active) {
-          Alert.alert(
-            'Unable to load allocation information',
-            'Please refresh the screen and try again.',
-          );
+        try {
+          const [officerIds, workplaceCounts] = await Promise.all([
+            getOfficerIdsAssignedOnDate(dutyDate),
+            getWorkplaceAssignmentCounts(dutyDate),
+          ]);
+
+          if (active) {
+            setOfficersAlreadyAssigned(officerIds);
+            setSavedWorkplaceCounts(workplaceCounts);
+          }
+        } catch (error) {
+          console.error('Unable to load daily allocation information:', error);
+
+          if (active) {
+            Alert.alert('Unable to refresh allocations', 'Please try again.');
+          }
         }
-      });
+      };
 
-    return () => {
-      active = false;
-    };
-  }, [dutyDate]);
+      loadDailyAllocationInfo();
+
+      return () => {
+        active = false;
+      };
+    }, [dutyDate]),
+  );
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await loadData();
-    setRefreshing(false);
+
+    try {
+      await loadData();
+
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dutyDate)) {
+        const [officerIds, workplaceCounts] = await Promise.all([
+          getOfficerIdsAssignedOnDate(dutyDate),
+          getWorkplaceAssignmentCounts(dutyDate),
+        ]);
+
+        setOfficersAlreadyAssigned(officerIds);
+        setSavedWorkplaceCounts(workplaceCounts);
+      }
+    } catch (error) {
+      console.error('Unable to refresh allocations:', error);
+
+      Alert.alert(
+        'Refresh failed',
+        'Unable to refresh duty allocations. Please try again.',
+      );
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const selectedWorkplace = workplaces.find(

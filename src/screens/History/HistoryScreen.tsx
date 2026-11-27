@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -6,15 +7,31 @@ import {
   Pressable,
   RefreshControl,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
 import {
+  deleteDutyRoster,
   getAllDutyRosters,
   getDutyRosterAssignments,
+  getOfficerIdsAssignedOnDate,
+  updateDutyRoster,
 } from '../../database/repositories/dutyAllocationRepository';
 
-import type { DutyRoster, DutyRosterAssignment } from '../../database/types';
+import { getAllOfficers } from '../../database/repositories/officerRepository';
+import { getAllWorkplaces } from '../../database/repositories/workplaceRepository';
+
+import type {
+  CreateDutyRosterInput,
+  DutyRoster,
+  DutyRosterAssignment,
+  DutyAssignmentInput,
+  DutyShift,
+  Officer,
+} from '../../database/types';
+
+import type { Workplace } from '../../database/repositories/workplaceRepository';
 
 import colors from '../../theme/colors';
 import styles from './HistoryScreen.styles';
@@ -31,6 +48,7 @@ function formatDutyDate(date: string): string {
 
 export default function HistoryScreen() {
   const [rosters, setRosters] = useState<DutyRoster[]>([]);
+
   const [assignmentsByRoster, setAssignmentsByRoster] = useState<
     Record<number, DutyRosterAssignment[]>
   >({});
@@ -40,6 +58,30 @@ export default function HistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingRosterId, setLoadingRosterId] = useState<number | null>(null);
+
+  // Editing state
+  const [editingRosterId, setEditingRosterId] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [editDate, setEditDate] = useState('');
+  const [editShift, setEditShift] = useState<DutyShift>('DAY');
+  const [editMainPlace, setEditMainPlace] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+
+  const [officers, setOfficers] = useState<Officer[]>([]);
+  const [workplaces, setWorkplaces] = useState<Workplace[]>([]);
+
+  const [selectedWorkplaceId, setSelectedWorkplaceId] = useState<number | null>(
+    null,
+  );
+
+  const [editAssignments, setEditAssignments] = useState<
+    DutyAssignmentInput[]
+  >([]);
+
+  const [unavailableOfficerIds, setUnavailableOfficerIds] = useState<number[]>(
+    [],
+  );
 
   const loadRosters = useCallback(async () => {
     try {
@@ -67,12 +109,13 @@ export default function HistoryScreen() {
   const handleToggleRoster = async (rosterId: number) => {
     if (expandedRosterId === rosterId) {
       setExpandedRosterId(null);
+      setEditingRosterId(null);
       return;
     }
 
     setExpandedRosterId(rosterId);
+    setEditingRosterId(null);
 
-    // Reuse assignments already loaded for this roster.
     if (assignmentsByRoster[rosterId]) {
       return;
     }
@@ -100,6 +143,582 @@ export default function HistoryScreen() {
     }
   };
 
+  const refreshUnavailableOfficers = async (
+    date: string,
+    rosterId: number,
+  ) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setUnavailableOfficerIds([]);
+      return;
+    }
+
+    try {
+      const assignedIds = await getOfficerIdsAssignedOnDate(date, rosterId);
+      setUnavailableOfficerIds(assignedIds);
+    } catch (error) {
+      console.error('Unable to check officer availability:', error);
+
+      Alert.alert(
+        'Unable to check availability',
+        'Please try changing the date again.',
+      );
+    }
+  };
+
+  const handleEditRoster = async (roster: DutyRoster) => {
+    try {
+      const [activeOfficers, activeWorkplaces, assignments] =
+        await Promise.all([
+          getAllOfficers(),
+          getAllWorkplaces(),
+          getDutyRosterAssignments(roster.id),
+        ]);
+
+      setOfficers(activeOfficers);
+      setWorkplaces(activeWorkplaces);
+
+      setEditDate(roster.duty_date);
+      setEditShift(roster.shift_type);
+      setEditMainPlace(roster.main_place);
+      setEditNotes(roster.notes ?? '');
+
+      setEditAssignments(
+        assignments.map(assignment => ({
+          officer_id: assignment.officer_id,
+          workplace_id: assignment.workplace_id,
+        })),
+      );
+
+      setSelectedWorkplaceId(activeWorkplaces[0]?.id ?? null);
+
+      setAssignmentsByRoster(current => ({
+        ...current,
+        [roster.id]: assignments,
+      }));
+
+      setEditingRosterId(roster.id);
+
+      await refreshUnavailableOfficers(roster.duty_date, roster.id);
+    } catch (error) {
+      console.error('Unable to prepare roster for editing:', error);
+
+      Alert.alert(
+        'Unable to edit roster',
+        'Please refresh the history and try again.',
+      );
+    }
+  };
+
+  const handleEditDateChange = async (date: string) => {
+    setEditDate(date);
+
+    if (editingRosterId !== null) {
+      await refreshUnavailableOfficers(date, editingRosterId);
+    }
+  };
+
+  const handleAddOfficer = (officerId: number) => {
+    if (selectedWorkplaceId === null) {
+      Alert.alert('Select a workplace', 'Choose a workplace first.');
+      return;
+    }
+
+    if (unavailableOfficerIds.includes(officerId)) {
+      Alert.alert(
+        'Officer unavailable',
+        'This officer is already assigned to another roster on this date.',
+      );
+      return;
+    }
+
+    if (editAssignments.some(item => item.officer_id === officerId)) {
+      return;
+    }
+
+    setEditAssignments(current => [
+      ...current,
+      {
+        officer_id: officerId,
+        workplace_id: selectedWorkplaceId,
+      },
+    ]);
+  };
+
+  const handleRemoveAssignment = (officerId: number) => {
+    setEditAssignments(current =>
+      current.filter(item => item.officer_id !== officerId),
+    );
+  };
+
+  const handleChangeAssignmentWorkplace = (
+    officerId: number,
+    workplaceId: number,
+  ) => {
+    setEditAssignments(current =>
+      current.map(item =>
+        item.officer_id === officerId
+          ? { ...item, workplace_id: workplaceId }
+          : item,
+      ),
+    );
+  };
+
+  const handleSaveEdit = async () => {
+    if (editingRosterId === null || saving) {
+      return;
+    }
+
+    if (!editDate.trim() || !editMainPlace.trim()) {
+      Alert.alert(
+        'Missing information',
+        'Please enter the duty date and main place.',
+      );
+      return;
+    }
+
+    const conflictingAssignment = editAssignments.some(assignment =>
+      unavailableOfficerIds.includes(assignment.officer_id),
+    );
+
+    if (conflictingAssignment) {
+      Alert.alert(
+        'Officer already assigned',
+        'One or more selected officers are assigned to another roster on this date. Remove those assignments or change the date.',
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    const input: CreateDutyRosterInput = {
+      duty_date: editDate.trim(),
+      shift_type: editShift,
+      main_place: editMainPlace.trim(),
+      notes: editNotes.trim(),
+      assignments: editAssignments,
+    };
+
+    try {
+      await updateDutyRoster(editingRosterId, input);
+
+      const [updatedRosters, updatedAssignments] = await Promise.all([
+        getAllDutyRosters(),
+        getDutyRosterAssignments(editingRosterId),
+      ]);
+
+      setRosters(updatedRosters);
+
+      setAssignmentsByRoster(current => ({
+        ...current,
+        [editingRosterId]: updatedAssignments,
+      }));
+
+      setEditingRosterId(null);
+
+      Alert.alert('Roster updated', 'The duty roster was updated successfully.');
+    } catch (error) {
+      console.error('Unable to update duty roster:', error);
+
+      Alert.alert(
+        'Unable to update roster',
+        error instanceof Error
+          ? error.message
+          : 'Please check the roster details and try again.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCancelEdit = () => {
+    setEditingRosterId(null);
+  };
+
+  const handleDeleteRoster = (roster: DutyRoster) => {
+    Alert.alert(
+      'Delete duty roster?',
+      `Are you sure you want to delete the roster for ${formatDutyDate(
+        roster.duty_date,
+      )}?\n\nIts officer assignments will also be removed. Officer and workplace records will remain intact.`,
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteDutyRoster(roster.id);
+
+              setRosters(current =>
+                current.filter(item => item.id !== roster.id),
+              );
+
+              setAssignmentsByRoster(current => {
+                const updated = { ...current };
+                delete updated[roster.id];
+                return updated;
+              });
+
+              if (expandedRosterId === roster.id) {
+                setExpandedRosterId(null);
+              }
+
+              if (editingRosterId === roster.id) {
+                setEditingRosterId(null);
+              }
+
+              Alert.alert(
+                'Roster deleted',
+                'The duty roster was deleted successfully.',
+              );
+            } catch (error) {
+              console.error('Unable to delete duty roster:', error);
+
+              Alert.alert(
+                'Unable to delete roster',
+                error instanceof Error
+                  ? error.message
+                  : 'Please try again.',
+              );
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const renderEditForm = (rosterId: number) => {
+    const selectedOfficerIds = editAssignments.map(
+      assignment => assignment.officer_id,
+    );
+
+    const inactiveOrMissingAssignment = editAssignments.some(
+      assignment =>
+        !officers.some(officer => officer.id === assignment.officer_id) ||
+        !workplaces.some(
+          workplace => workplace.id === assignment.workplace_id,
+        ),
+    );
+
+    return (
+      <View style={styles.editForm}>
+        <Text style={styles.editFormTitle}>Edit Duty Roster</Text>
+
+        <View style={styles.fieldContainer}>
+          <Text style={styles.fieldLabel}>Duty Date (YYYY-MM-DD)</Text>
+
+          <TextInput
+            style={styles.textInput}
+            value={editDate}
+            onChangeText={handleEditDateChange}
+            placeholder="2026-11-27"
+            placeholderTextColor={colors.textSecondary}
+            autoCapitalize="none"
+          />
+        </View>
+
+        <View style={styles.fieldContainer}>
+          <Text style={styles.fieldLabel}>Shift</Text>
+
+          <View style={styles.selectorRow}>
+            {(['DAY', 'NIGHT'] as DutyShift[]).map(shift => (
+              <Pressable
+                key={shift}
+                style={[
+                  styles.selectorButton,
+                  editShift === shift && styles.selectorButtonActive,
+                ]}
+                onPress={() => setEditShift(shift)}
+              >
+                <Text
+                  style={[
+                    styles.selectorButtonText,
+                    editShift === shift && styles.selectorButtonTextActive,
+                  ]}
+                >
+                  {shift === 'DAY' ? 'Day Duty' : 'Night Duty'}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        <View style={styles.fieldContainer}>
+          <Text style={styles.fieldLabel}>Main Place</Text>
+
+          <TextInput
+            style={styles.textInput}
+            value={editMainPlace}
+            onChangeText={setEditMainPlace}
+            placeholder="Enter main place"
+            placeholderTextColor={colors.textSecondary}
+          />
+        </View>
+
+        <View style={styles.fieldContainer}>
+          <Text style={styles.fieldLabel}>Notes</Text>
+
+          <TextInput
+            style={[styles.textInput, styles.textArea]}
+            value={editNotes}
+            onChangeText={setEditNotes}
+            placeholder="Optional notes"
+            placeholderTextColor={colors.textSecondary}
+            multiline
+          />
+        </View>
+
+        <View style={styles.fieldContainer}>
+          <Text style={styles.sectionLabel}>Choose Workplace</Text>
+
+          {workplaces.length === 0 ? (
+            <Text style={styles.emptyDetails}>
+              No active workplaces are available.
+            </Text>
+          ) : (
+            <View style={styles.optionList}>
+              {workplaces.map(workplace => (
+                <Pressable
+                  key={workplace.id}
+                  style={[
+                    styles.optionButton,
+                    selectedWorkplaceId === workplace.id &&
+                      styles.optionButtonActive,
+                  ]}
+                  onPress={() => setSelectedWorkplaceId(workplace.id)}
+                >
+                  <Text
+                    style={[
+                      styles.optionTitle,
+                      selectedWorkplaceId === workplace.id &&
+                        styles.optionTitleActive,
+                    ]}
+                  >
+                    {workplace.name}
+                  </Text>
+
+                  {workplace.description ? (
+                    <Text style={styles.optionSubtitle}>
+                      {workplace.description}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+
+        <View style={styles.fieldContainer}>
+          <Text style={styles.sectionLabel}>Add Active Officers</Text>
+
+          {officers.length === 0 ? (
+            <Text style={styles.emptyDetails}>
+              No active officers are available.
+            </Text>
+          ) : (
+            <View style={styles.optionList}>
+              {officers.map(officer => {
+                const alreadyAdded = selectedOfficerIds.includes(officer.id);
+                const unavailable = unavailableOfficerIds.includes(
+                  officer.id,
+                );
+
+                return (
+                  <Pressable
+                    key={officer.id}
+                    style={[
+                      styles.optionButton,
+                      alreadyAdded && styles.optionButtonActive,
+                      unavailable && styles.unavailableOption,
+                    ]}
+                    disabled={alreadyAdded || unavailable}
+                    onPress={() => handleAddOfficer(officer.id)}
+                  >
+                    <Text
+                      style={[
+                        styles.optionTitle,
+                        alreadyAdded && styles.optionTitleActive,
+                      ]}
+                    >
+                      {officer.full_name}
+                    </Text>
+
+                    <Text style={styles.optionSubtitle}>
+                      {officer.rank}
+                      {'  •  '}
+                      {alreadyAdded
+                        ? 'Already added'
+                        : unavailable
+                          ? 'Already assigned on this date'
+                          : 'Tap to add'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+
+        <View style={styles.selectedAssignments}>
+          <Text style={styles.sectionLabel}>
+            Current Assignments ({editAssignments.length})
+          </Text>
+
+          {editAssignments.length === 0 ? (
+            <Text style={styles.emptyDetails}>
+              No officers assigned to this roster.
+            </Text>
+          ) : (
+            editAssignments.map(assignment => {
+              const officer = officers.find(
+                item => item.id === assignment.officer_id,
+              );
+
+              const workplace = workplaces.find(
+                item => item.id === assignment.workplace_id,
+              );
+
+              const conflicting = unavailableOfficerIds.includes(
+                assignment.officer_id,
+              );
+
+              return (
+                <View
+                  key={assignment.officer_id}
+                  style={styles.selectedAssignmentRow}
+                >
+                  <View style={styles.selectedAssignmentDetails}>
+                    <Text style={styles.optionTitle}>
+                      {officer?.full_name ?? 'Inactive or unavailable officer'}
+                    </Text>
+
+                    <Text style={styles.optionSubtitle}>
+                      {workplace?.name ?? 'Inactive or unavailable workplace'}
+                    </Text>
+
+                    {conflicting ? (
+                      <Text style={{ color: colors.danger, fontSize: 11 }}>
+                        Assigned to another roster on this date
+                      </Text>
+                    ) : null}
+
+                    {officer && workplace ? (
+                      <Text
+                        style={styles.optionSubtitle}
+                        onPress={() => {
+                          // Workplace changes are available below.
+                        }}
+                      >
+                        Change workplace using the options below.
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <Pressable
+                    style={styles.removeButton}
+                    onPress={() =>
+                      handleRemoveAssignment(assignment.officer_id)
+                    }
+                  >
+                    <Text style={styles.removeButtonText}>Remove</Text>
+                  </Pressable>
+                </View>
+              );
+            })
+          )}
+        </View>
+
+        {editAssignments.length > 0 && workplaces.length > 0 ? (
+          <View style={styles.fieldContainer}>
+            <Text style={styles.sectionLabel}>
+              Change Assigned Workplaces
+            </Text>
+
+            {editAssignments.map(assignment => {
+              const officer = officers.find(
+                item => item.id === assignment.officer_id,
+              );
+
+              return (
+                <View
+                  key={`workplace-${assignment.officer_id}`}
+                  style={{ marginBottom: 12 }}
+                >
+                  <Text style={styles.optionTitle}>
+                    {officer?.full_name ?? 'Unavailable officer'}
+                  </Text>
+
+                  <View style={styles.selectorRow}>
+                    {workplaces.map(workplace => (
+                      <Pressable
+                        key={workplace.id}
+                        style={[
+                          styles.selectorButton,
+                          assignment.workplace_id === workplace.id &&
+                            styles.selectorButtonActive,
+                        ]}
+                        onPress={() =>
+                          handleChangeAssignmentWorkplace(
+                            assignment.officer_id,
+                            workplace.id,
+                          )
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.selectorButtonText,
+                            assignment.workplace_id === workplace.id &&
+                              styles.selectorButtonTextActive,
+                          ]}
+                        >
+                          {workplace.name}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {inactiveOrMissingAssignment ? (
+          <Text style={{ color: colors.warning, fontSize: 12, marginTop: 8 }}>
+            Some existing assignments refer to inactive officers or
+            workplaces. Remove those assignments before saving.
+          </Text>
+        ) : null}
+
+        <View style={styles.formButtonRow}>
+          <Pressable
+            style={[styles.formButton, styles.cancelButton]}
+            onPress={handleCancelEdit}
+            disabled={saving}
+          >
+            <Text style={[styles.formButtonText, styles.cancelButtonText]}>
+              Cancel
+            </Text>
+          </Pressable>
+
+          <Pressable
+            style={[styles.formButton, styles.saveButton]}
+            onPress={handleSaveEdit}
+            disabled={saving}
+          >
+            {saving ? (
+              <ActivityIndicator color={colors.white} />
+            ) : (
+              <Text style={styles.formButtonText}>Save Changes</Text>
+            )}
+          </Pressable>
+        </View>
+      </View>
+    );
+  };
+
   const renderRoster = ({ item }: { item: DutyRoster }) => {
     const expanded = expandedRosterId === item.id;
     const assignments = assignmentsByRoster[item.id] ?? [];
@@ -107,6 +726,8 @@ export default function HistoryScreen() {
     const workplaceNames = Array.from(
       new Set(assignments.map(assignment => assignment.workplace_name)),
     );
+
+    const editing = editingRosterId === item.id;
 
     return (
       <View style={styles.rosterCard}>
@@ -157,51 +778,73 @@ export default function HistoryScreen() {
         </Pressable>
 
         {expanded ? (
-          <View style={styles.rosterDetails}>
-            {loadingRosterId === item.id ? (
-              <ActivityIndicator
-                color={colors.primary}
-                style={styles.detailsLoader}
-              />
-            ) : assignments.length === 0 ? (
-              <Text style={styles.emptyDetails}>
-                No officer assignments were found for this roster.
-              </Text>
-            ) : (
-              workplaceNames.map(workplaceName => {
-                const workplaceAssignments = assignments.filter(
-                  assignment => assignment.workplace_name === workplaceName,
-                );
+          <>
+            <View style={styles.rosterDetails}>
+              {loadingRosterId === item.id ? (
+                <ActivityIndicator
+                  color={colors.primary}
+                  style={styles.detailsLoader}
+                />
+              ) : assignments.length === 0 ? (
+                <Text style={styles.emptyDetails}>
+                  No officer assignments were found for this roster.
+                </Text>
+              ) : (
+                workplaceNames.map(workplaceName => {
+                  const workplaceAssignments = assignments.filter(
+                    assignment => assignment.workplace_name === workplaceName,
+                  );
 
-                return (
-                  <View key={workplaceName} style={styles.workplaceGroup}>
-                    <Text style={styles.workplaceName}>{workplaceName}</Text>
+                  return (
+                    <View key={workplaceName} style={styles.workplaceGroup}>
+                      <Text style={styles.workplaceName}>{workplaceName}</Text>
 
-                    {workplaceAssignments.map(assignment => (
-                      <View key={assignment.id} style={styles.officerRow}>
-                        <View style={styles.officerDetails}>
-                          <Text style={styles.officerName}>
-                            {assignment.officer_name}
-                          </Text>
+                      {workplaceAssignments.map(assignment => (
+                        <View key={assignment.id} style={styles.officerRow}>
+                          <View style={styles.officerDetails}>
+                            <Text style={styles.officerName}>
+                              {assignment.officer_name}
+                            </Text>
 
-                          <Text style={styles.officerRank}>
-                            {assignment.officer_rank}
-                          </Text>
+                            <Text style={styles.officerRank}>
+                              {assignment.officer_rank}
+                            </Text>
+                          </View>
                         </View>
-                      </View>
-                    ))}
-                  </View>
-                );
-              })
-            )}
+                      ))}
+                    </View>
+                  );
+                })
+              )}
 
-            {item.notes ? (
-              <View style={styles.notesContainer}>
-                <Text style={styles.notesLabel}>Notes</Text>
-                <Text style={styles.notesText}>{item.notes}</Text>
-              </View>
-            ) : null}
-          </View>
+              {item.notes ? (
+                <View style={styles.notesContainer}>
+                  <Text style={styles.notesLabel}>Notes</Text>
+                  <Text style={styles.notesText}>{item.notes}</Text>
+                </View>
+              ) : null}
+
+              {!editing ? (
+                <View style={styles.actionRow}>
+                  <Pressable
+                    style={[styles.actionButton, styles.editButton]}
+                    onPress={() => handleEditRoster(item)}
+                  >
+                    <Text style={styles.actionButtonText}>Edit Roster</Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={[styles.actionButton, styles.deleteButton]}
+                    onPress={() => handleDeleteRoster(item)}
+                  >
+                    <Text style={styles.actionButtonText}>Delete Roster</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+
+            {editing ? renderEditForm(item.id) : null}
+          </>
         ) : null}
       </View>
     );
