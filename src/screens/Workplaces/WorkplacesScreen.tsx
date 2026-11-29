@@ -316,13 +316,13 @@ export default function WorkplacesScreen() {
         </View>
 
         <Pressable
-          style={styles.viewWorkplacesButton}
+          style={styles.registerButton}
           onPress={() => {
             setSelectedTab('ACTIVE');
             setWorkplacesModalVisible(true);
           }}
         >
-          <Text style={styles.viewWorkplacesButtonText}>
+          <Text style={styles.registerButtonText}>
             View Workplaces ({activeWorkplaces.length + deactivatedWorkplaces.length})
           </Text>
         </Pressable>

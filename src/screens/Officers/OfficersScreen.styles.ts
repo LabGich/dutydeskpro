@@ -1,4 +1,3 @@
-
 import { StyleSheet } from 'react-native';
 import colors from '../../theme/colors';
 
@@ -54,6 +53,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.text,
     backgroundColor: colors.background,
+  },
+  descriptionInput: {
+    minHeight: 90,
+    textAlignVertical: 'top',
   },
   registerButton: {
     minHeight: 40,
@@ -181,7 +184,7 @@ const styles = StyleSheet.create({
   emptyState: {
     marginTop: 25,
   },
-    modalOverlay: {
+  modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',

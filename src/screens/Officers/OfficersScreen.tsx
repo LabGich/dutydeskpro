@@ -403,10 +403,10 @@ export default function OfficersScreen() {
             </Pressable>
 
             <Pressable
-              style={styles.registerButton}
+              style={styles.editButton}
               onPress={() => handleOpenAbsences(item)}
             >
-              <Text style={styles.registerButtonText}>Leave / Off</Text>
+              <Text style={styles.editButtonText}>Leave / Off</Text>
             </Pressable>
 
             <Pressable
@@ -522,151 +522,6 @@ export default function OfficersScreen() {
               {activeOfficers.length + deactivatedOfficers.length})
             </Text>
           </Pressable>
-
-          {selectedAbsenceOfficer ? (
-            <View style={styles.formCard}>
-              <Text style={styles.sectionTitle}>
-                Leave / Off — {selectedAbsenceOfficer.full_name}
-              </Text>
-
-              <Text style={styles.inputLabel}>Absence Type</Text>
-
-              <View style={styles.tabsContainer}>
-                <Pressable
-                  style={[
-                    styles.tab,
-                    absenceType === 'LEAVE' && styles.activeTab,
-                  ]}
-                  onPress={() => setAbsenceType('LEAVE')}
-                >
-                  <Text
-                    style={[
-                      styles.tabText,
-                      absenceType === 'LEAVE' && styles.activeTabText,
-                    ]}
-                  >
-                    Leave
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  style={[
-                    styles.tab,
-                    absenceType === 'OFF' && styles.activeTab,
-                  ]}
-                  onPress={() => setAbsenceType('OFF')}
-                >
-                  <Text
-                    style={[
-                      styles.tabText,
-                      absenceType === 'OFF' && styles.activeTabText,
-                    ]}
-                  >
-                    Off
-                  </Text>
-                </Pressable>
-              </View>
-
-              <Text style={styles.inputLabel}>Start Date (YYYY-MM-DD) *</Text>
-              <TextInput
-                style={styles.input}
-                value={absenceStartDate}
-                onChangeText={setAbsenceStartDate}
-                placeholder="2026-12-01"
-                placeholderTextColor={colors.textSecondary}
-                autoCapitalize="none"
-              />
-
-              <Text style={styles.inputLabel}>End Date (YYYY-MM-DD) *</Text>
-              <TextInput
-                style={styles.input}
-                value={absenceEndDate}
-                onChangeText={setAbsenceEndDate}
-                placeholder="2026-12-03"
-                placeholderTextColor={colors.textSecondary}
-                autoCapitalize="none"
-              />
-
-              <Text style={styles.inputLabel}>Notes (Optional)</Text>
-              <TextInput
-                style={styles.input}
-                value={absenceNotes}
-                onChangeText={setAbsenceNotes}
-                placeholder="Enter notes"
-                placeholderTextColor={colors.textSecondary}
-                multiline
-              />
-
-              <Pressable
-                style={[
-                  styles.registerButton,
-                  savingAbsence && styles.disabledButton,
-                ]}
-                onPress={handleSaveAbsence}
-                disabled={savingAbsence}
-              >
-                {savingAbsence ? (
-                  <ActivityIndicator color={colors.white} />
-                ) : (
-                  <Text style={styles.registerButtonText}>
-                    Save {absenceType === 'LEAVE' ? 'Leave' : 'Off'} Period
-                  </Text>
-                )}
-              </Pressable>
-
-              <View style={styles.listHeading}>
-                <Text style={styles.sectionTitle}>Existing Records</Text>
-                <Text style={styles.totalCount}>{officerAbsences.length}</Text>
-              </View>
-
-              {loadingAbsences ? (
-                <ActivityIndicator color={colors.primary} />
-              ) : officerAbsences.length === 0 ? (
-                <Text style={styles.emptyText}>
-                  No leave/off records for this officer.
-                </Text>
-              ) : (
-                officerAbsences.map(absence => (
-                  <View key={absence.id} style={styles.officerCard}>
-                    <View style={styles.officerDetails}>
-                      <Text style={styles.officerName}>
-                        {absence.absence_type === 'LEAVE' ? 'Leave' : 'Off'}
-                      </Text>
-
-                      <Text style={styles.officerRank}>
-                        {formatAbsenceDate(absence.start_date)}
-                        {' – '}
-                        {formatAbsenceDate(absence.end_date)}
-                      </Text>
-
-                      {absence.notes ? (
-                        <Text style={styles.serviceNumber}>
-                          {absence.notes}
-                        </Text>
-                      ) : null}
-                    </View>
-
-                    <Pressable
-                      style={styles.deactivateButton}
-                      onPress={() => handleDeleteAbsence(absence)}
-                    >
-                      <Text style={styles.deactivateButtonText}>Delete</Text>
-                    </Pressable>
-                  </View>
-                ))
-              )}
-
-              <Pressable
-                style={styles.reactivateButton}
-                onPress={() => {
-                  setSelectedAbsenceOfficer(null);
-                  setOfficerAbsences([]);
-                }}
-              >
-                <Text style={styles.reactivateButtonText}>Close</Text>
-              </Pressable>
-            </View>
-          ) : null}
         </View>
       </ScrollView>
 
@@ -750,6 +605,166 @@ export default function OfficersScreen() {
                 displayedOfficers.map(officer => (
                   <View key={officer.id}>
                     {renderOfficer({ item: officer })}
+                  </View>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Leave / Off management modal */}
+      <Modal
+        visible={selectedAbsenceOfficer !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          setSelectedAbsenceOfficer(null);
+          setOfficerAbsences([]);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                Leave / Off — {selectedAbsenceOfficer?.full_name}
+              </Text>
+
+              <Pressable
+                onPress={() => {
+                  setSelectedAbsenceOfficer(null);
+                  setOfficerAbsences([]);
+                }}
+              >
+                <Text style={styles.modalCloseText}>Close</Text>
+              </Pressable>
+            </View>
+
+            <ScrollView nestedScrollEnabled>
+              <Text style={styles.inputLabel}>Absence Type</Text>
+
+              <View style={styles.tabsContainer}>
+                <Pressable
+                  style={[
+                    styles.tab,
+                    absenceType === 'LEAVE' && styles.activeTab,
+                  ]}
+                  onPress={() => setAbsenceType('LEAVE')}
+                >
+                  <Text
+                    style={[
+                      styles.tabText,
+                      absenceType === 'LEAVE' && styles.activeTabText,
+                    ]}
+                  >
+                    Leave
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  style={[
+                    styles.tab,
+                    absenceType === 'OFF' && styles.activeTab,
+                  ]}
+                  onPress={() => setAbsenceType('OFF')}
+                >
+                  <Text
+                    style={[
+                      styles.tabText,
+                      absenceType === 'OFF' && styles.activeTabText,
+                    ]}
+                  >
+                    Off
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.inputLabel}>Start Date (YYYY-MM-DD) *</Text>
+              <TextInput
+                style={styles.input}
+                value={absenceStartDate}
+                onChangeText={setAbsenceStartDate}
+                placeholder="2026-12-01"
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="none"
+              />
+
+              <Text style={styles.inputLabel}>End Date (YYYY-MM-DD) *</Text>
+              <TextInput
+                style={styles.input}
+                value={absenceEndDate}
+                onChangeText={setAbsenceEndDate}
+                placeholder="2026-12-03"
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="none"
+              />
+
+              <Text style={styles.inputLabel}>Notes (Optional)</Text>
+              <TextInput
+                style={[styles.input, styles.descriptionInput]}
+                value={absenceNotes}
+                onChangeText={setAbsenceNotes}
+                placeholder="Enter notes"
+                placeholderTextColor={colors.textSecondary}
+                multiline
+                textAlignVertical="top"
+              />
+
+              <Pressable
+                style={[
+                  styles.registerButton,
+                  savingAbsence && styles.disabledButton,
+                ]}
+                onPress={handleSaveAbsence}
+                disabled={savingAbsence}
+              >
+                {savingAbsence ? (
+                  <ActivityIndicator color={colors.white} />
+                ) : (
+                  <Text style={styles.registerButtonText}>
+                    Save {absenceType === 'LEAVE' ? 'Leave' : 'Off'} Period
+                  </Text>
+                )}
+              </Pressable>
+
+              <View style={styles.listHeading}>
+                <Text style={styles.sectionTitle}>Existing Records</Text>
+                <Text style={styles.totalCount}>{officerAbsences.length}</Text>
+              </View>
+
+              {loadingAbsences ? (
+                <ActivityIndicator color={colors.primary} />
+              ) : officerAbsences.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  No leave/off records for this officer.
+                </Text>
+              ) : (
+                officerAbsences.map(absence => (
+                  <View key={absence.id} style={styles.officerCard}>
+                    <View style={styles.officerDetails}>
+                      <Text style={styles.officerName}>
+                        {absence.absence_type === 'LEAVE' ? 'Leave' : 'Off'}
+                      </Text>
+
+                      <Text style={styles.officerRank}>
+                        {formatAbsenceDate(absence.start_date)}
+                        {' – '}
+                        {formatAbsenceDate(absence.end_date)}
+                      </Text>
+
+                      {absence.notes ? (
+                        <Text style={styles.serviceNumber}>
+                          {absence.notes}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <Pressable
+                      style={styles.deactivateButton}
+                      onPress={() => handleDeleteAbsence(absence)}
+                    >
+                      <Text style={styles.deactivateButtonText}>Delete</Text>
+                    </Pressable>
                   </View>
                 ))
               )}
