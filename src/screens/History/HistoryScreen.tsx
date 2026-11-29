@@ -24,7 +24,10 @@ import {
   updateDutyRoster,
 } from '../../database/repositories/dutyAllocationRepository';
 
-import { getAllOfficers } from '../../database/repositories/officerRepository';
+import {
+  getAllOfficers,
+  getAvailableOfficers,
+} from '../../database/repositories/officerRepository';
 import { getAllWorkplaces } from '../../database/repositories/workplaceRepository';
 
 import type {
@@ -91,6 +94,8 @@ export default function HistoryScreen() {
   const [unavailableOfficerIds, setUnavailableOfficerIds] = useState<number[]>(
     [],
   );
+
+  const [absentOfficerIds, setAbsentOfficerIds] = useState<number[]>([]);
 
   const [exportingRosterId, setExportingRosterId] = useState<number | null>(
     null,
@@ -193,12 +198,28 @@ export default function HistoryScreen() {
   const refreshUnavailableOfficers = async (date: string, rosterId: number) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       setUnavailableOfficerIds([]);
+      setAbsentOfficerIds([]);
       return;
     }
 
     try {
-      const assignedIds = await getOfficerIdsAssignedOnDate(date, rosterId);
+      const [assignedIds, activeOfficers, availableOfficers] =
+        await Promise.all([
+          getOfficerIdsAssignedOnDate(date, rosterId),
+          getAllOfficers(),
+          getAvailableOfficers(date),
+        ]);
+
+      const availableIds = new Set(
+        availableOfficers.map(officer => officer.id),
+      );
+
+      const absentIds = activeOfficers
+        .filter(officer => !availableIds.has(officer.id))
+        .map(officer => officer.id);
+
       setUnavailableOfficerIds(assignedIds);
+      setAbsentOfficerIds(absentIds);
     } catch (error) {
       console.error('Unable to check officer availability:', error);
 
@@ -272,6 +293,14 @@ export default function HistoryScreen() {
       Alert.alert(
         'Officer unavailable',
         'This officer is already assigned to another roster on this date.',
+      );
+      return;
+    }
+
+    if (absentOfficerIds.includes(officerId)) {
+      Alert.alert(
+        'Officer unavailable',
+        'This officer is on leave or off on the selected duty date.',
       );
       return;
     }
@@ -633,7 +662,11 @@ export default function HistoryScreen() {
             <View style={styles.optionList}>
               {officers.map(officer => {
                 const alreadyAdded = selectedOfficerIds.includes(officer.id);
-                const unavailable = unavailableOfficerIds.includes(officer.id);
+                const assignedElsewhere = unavailableOfficerIds.includes(
+                  officer.id,
+                );
+                const onLeaveOrOff = absentOfficerIds.includes(officer.id);
+                const unavailable = assignedElsewhere || onLeaveOrOff;
 
                 return (
                   <Pressable
@@ -660,8 +693,10 @@ export default function HistoryScreen() {
                       {'  •  '}
                       {alreadyAdded
                         ? 'Already added'
-                        : unavailable
+                        : assignedElsewhere
                         ? 'Already assigned on this date'
+                        : onLeaveOrOff
+                        ? 'On leave/off'
                         : 'Tap to add'}
                     </Text>
                   </Pressable>
