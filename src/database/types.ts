@@ -49,3 +49,23 @@ export type DutyRosterAssignment = {
   officer_rank: string;
   workplace_name: string;
 };
+
+export type OfficerAbsenceType = 'LEAVE' | 'OFF';
+
+export type OfficerAbsence = {
+  id: number;
+  officer_id: number;
+  absence_type: OfficerAbsenceType;
+  start_date: string;
+  end_date: string;
+  notes: string | null;
+  created_at: string;
+};
+
+export type CreateOfficerAbsenceInput = {
+  officer_id: number;
+  absence_type: OfficerAbsenceType;
+  start_date: string;
+  end_date: string;
+  notes?: string;
+};

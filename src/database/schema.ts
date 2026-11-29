@@ -240,4 +240,36 @@ export async function runMigrations(
     ]);
   }
 
+  // Migration 5: Officer leave/off date ranges.
+  if (currentVersion < 5) {
+    await db.executeBatchAsync([
+      {
+        query: `
+          CREATE TABLE IF NOT EXISTS officer_absences (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            officer_id INTEGER NOT NULL,
+            absence_type TEXT NOT NULL
+              CHECK (absence_type IN ('LEAVE', 'OFF')),
+            start_date TEXT NOT NULL,
+            end_date TEXT NOT NULL,
+            notes TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CHECK (end_date >= start_date),
+            FOREIGN KEY (officer_id)
+              REFERENCES officers(id) ON DELETE RESTRICT
+          )
+        `,
+      },
+      {
+        query: `
+          CREATE INDEX IF NOT EXISTS idx_officer_absences_dates
+          ON officer_absences(officer_id, start_date, end_date)
+        `,
+      },
+      {
+        query: 'PRAGMA user_version = 5',
+      },
+    ]);
+  }
+
 }
