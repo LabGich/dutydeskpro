@@ -1,4 +1,3 @@
-
 import { StyleSheet } from 'react-native';
 import colors from '../../theme/colors';
 
@@ -284,7 +283,7 @@ const styles = StyleSheet.create({
     fontSize: 9,
     marginTop: 8,
   },
-    modalOverlay: {
+  modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
@@ -372,6 +371,78 @@ const styles = StyleSheet.create({
 
   deleteButtonText: {
     color: '#B42318',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  purgeButton: {
+    backgroundColor: '#FCE8E6',
+    borderRadius: 11,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+
+  purgeButtonText: {
+    color: '#B42318',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+
+  purgeWarning: {
+    color: '#B42318',
+    backgroundColor: '#FCE8E6',
+    padding: 12,
+    borderRadius: 10,
+    fontSize: 12,
+    lineHeight: 19,
+    marginBottom: 16,
+  },
+
+  purgePrompt: {
+    color: colors.text,
+    fontSize: 12,
+    lineHeight: 19,
+    fontWeight: '700',
+    marginBottom: 10,
+  },
+
+  purgeInput: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    color: colors.text,
+    fontSize: 14,
+    marginBottom: 18,
+  },
+
+  purgeConfirmButton: {
+    backgroundColor: '#B42318',
+    borderRadius: 11,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+
+  purgeConfirmButtonDisabled: {
+    opacity: 0.45,
+  },
+
+  purgeConfirmButtonText: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+
+  purgeCancelButton: {
+    backgroundColor: colors.muted,
+    borderRadius: 11,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+
+  purgeCancelButtonText: {
+    color: colors.text,
     fontSize: 13,
     fontWeight: '800',
   },

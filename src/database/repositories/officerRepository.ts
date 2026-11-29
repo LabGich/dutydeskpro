@@ -564,3 +564,56 @@ export async function deleteAdministrator(): Promise<void> {
     [administrator.officer_id],
   );
 }
+
+
+/**
+ * Permanently removes all operational data while preserving
+ * the registered administrator and their linked officer record.
+ */
+export async function purgeOperationalData(): Promise<void> {
+  const db = getDatabase();
+
+  try {
+    await db.transaction(async tx => {
+      const administratorResult = await tx.executeAsync<{
+        officer_id: number;
+      }>(
+        'SELECT officer_id FROM administrators WHERE id = 1',
+      );
+
+      const administratorOfficerId =
+        administratorResult.rows.item(0)?.officer_id;
+
+      if (administratorOfficerId === undefined) {
+        throw new Error(
+          'No registered administrator was found. Purge cancelled.',
+        );
+      }
+
+      // Delete dependent records first.
+      await tx.executeAsync('DELETE FROM duty_assignments');
+      await tx.executeAsync('DELETE FROM officer_absences');
+      await tx.executeAsync('DELETE FROM duty_rosters');
+
+      // Preserve the administrator's linked officer.
+      await tx.executeAsync(
+        'DELETE FROM officers WHERE id != ?',
+        [administratorOfficerId],
+      );
+
+      // Delete all workplaces.
+      await tx.executeAsync('DELETE FROM workplaces');
+    });
+  } catch (error: unknown) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith('No registered administrator')
+    ) {
+      throw error;
+    }
+
+    throw new Error(
+      'Database purge failed. No records were deleted. Please try again.',
+    );
+  }
+}
