@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Modal,
   Pressable,
+  ScrollView,
   Text,
   TextInput,
   View,
@@ -63,6 +63,8 @@ export default function OfficersScreen() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const [officersModalVisible, setOfficersModalVisible] = useState(false);
 
   const loadOfficers = useCallback(async () => {
     try {
@@ -453,15 +455,8 @@ export default function OfficersScreen() {
     selectedTab === 'ACTIVE' ? activeOfficers : deactivatedOfficers;
 
   return (
-  <View style={styles.container}>
-    <FlatList
-      contentContainerStyle={styles.content}
-      data={displayedOfficers}
-      keyExtractor={item => item.id.toString()}
-      renderItem={renderOfficer}
-      refreshing={loading}
-      onRefresh={loadOfficers}
-      ListHeaderComponent={
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content}>
         <View>
           <Text style={styles.heading}>Officer Management</Text>
 
@@ -517,6 +512,16 @@ export default function OfficersScreen() {
               )}
             </Pressable>
           </View>
+
+          <Pressable
+            style={styles.registerButton}
+            onPress={() => setOfficersModalVisible(true)}
+          >
+            <Text style={styles.registerButtonText}>
+              View Officers (
+              {activeOfficers.length + deactivatedOfficers.length})
+            </Text>
+          </Pressable>
 
           {selectedAbsenceOfficer ? (
             <View style={styles.formCard}>
@@ -662,145 +667,171 @@ export default function OfficersScreen() {
               </Pressable>
             </View>
           ) : null}
+        </View>
+      </ScrollView>
 
-          <View style={styles.listHeading}>
-            <Text style={styles.sectionTitle}>Officer Records</Text>
+      {/* Officer records management modal */}
+      <Modal
+        visible={officersModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setOfficersModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Officer Records</Text>
+
+              <Pressable onPress={() => setOfficersModalVisible(false)}>
+                <Text style={styles.modalCloseText}>Close</Text>
+              </Pressable>
+            </View>
 
             <Text style={styles.totalCount}>
-              {activeOfficers.length + deactivatedOfficers.length} Total
+              {activeOfficers.length + deactivatedOfficers.length} Officers
             </Text>
-          </View>
 
-          <View style={styles.tabsContainer}>
-            <Pressable
-              style={[styles.tab, selectedTab === 'ACTIVE' && styles.activeTab]}
-              onPress={() => setSelectedTab('ACTIVE')}
-            >
-              <Text
+            <View style={styles.tabsContainer}>
+              <Pressable
                 style={[
-                  styles.tabText,
-                  selectedTab === 'ACTIVE' && styles.activeTabText,
+                  styles.tab,
+                  selectedTab === 'ACTIVE' && styles.activeTab,
                 ]}
+                onPress={() => setSelectedTab('ACTIVE')}
               >
-                Active ({activeOfficers.length})
-              </Text>
-            </Pressable>
+                <Text
+                  style={[
+                    styles.tabText,
+                    selectedTab === 'ACTIVE' && styles.activeTabText,
+                  ]}
+                >
+                  Active ({activeOfficers.length})
+                </Text>
+              </Pressable>
 
-            <Pressable
-              style={[
-                styles.tab,
-                selectedTab === 'DEACTIVATED' && styles.activeTab,
-              ]}
-              onPress={() => setSelectedTab('DEACTIVATED')}
-            >
-              <Text
+              <Pressable
                 style={[
-                  styles.tabText,
-                  selectedTab === 'DEACTIVATED' && styles.activeTabText,
+                  styles.tab,
+                  selectedTab === 'DEACTIVATED' && styles.activeTab,
                 ]}
+                onPress={() => setSelectedTab('DEACTIVATED')}
               >
-                Deactivated ({deactivatedOfficers.length})
-              </Text>
-            </Pressable>
-          </View>
+                <Text
+                  style={[
+                    styles.tabText,
+                    selectedTab === 'DEACTIVATED' && styles.activeTabText,
+                  ]}
+                >
+                  Deactivated ({deactivatedOfficers.length})
+                </Text>
+              </Pressable>
+            </View>
 
-          <Text style={styles.sectionDescription}>
-            {selectedTab === 'ACTIVE'
-              ? 'These officers are available for new duty allocations.'
-              : 'These officers are retained in the records but unavailable for new allocations.'}
-          </Text>
-        </View>
-      }
-      ListEmptyComponent={
-        loading ? (
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-            style={styles.emptyState}
-          />
-        ) : (
-          <Text style={styles.emptyText}>
-            {selectedTab === 'ACTIVE'
-              ? 'No active officers registered yet.'
-              : 'No deactivated officers.'}
-          </Text>
-        )
-      }
-    />
+            <Text style={styles.sectionDescription}>
+              {selectedTab === 'ACTIVE'
+                ? 'These officers are available for new duty allocations.'
+                : 'These officers are retained in the records but unavailable for new allocations.'}
+            </Text>
 
-    <Modal
-      visible={editingOfficer !== null}
-      transparent
-      animationType="fade"
-      onRequestClose={() => setEditingOfficer(null)}
-    >
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Edit Officer</Text>
-
-            <Pressable onPress={() => setEditingOfficer(null)}>
-              <Text style={styles.modalCloseText}>Close</Text>
-            </Pressable>
-          </View>
-
-          <Text style={styles.inputLabel}>Full Name *</Text>
-          <TextInput
-            style={styles.input}
-            value={editFullName}
-            onChangeText={setEditFullName}
-            placeholder="Enter full name"
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="words"
-          />
-
-          <Text style={styles.inputLabel}>Rank *</Text>
-          <TextInput
-            style={styles.input}
-            value={editRank}
-            onChangeText={setEditRank}
-            placeholder="Enter rank"
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="words"
-          />
-
-          <Text style={styles.inputLabel}>Service Number</Text>
-          <TextInput
-            style={styles.input}
-            value={editServiceNumber}
-            onChangeText={setEditServiceNumber}
-            placeholder="Enter service number (optional)"
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="characters"
-          />
-
-          <View style={styles.modalActions}>
-            <Pressable
-              style={styles.modalCancelButton}
-              onPress={() => setEditingOfficer(null)}
-              disabled={savingEdit}
-            >
-              <Text style={styles.modalCancelButtonText}>Cancel</Text>
-            </Pressable>
-
-            <Pressable
-              style={[
-                styles.modalSaveButton,
-                savingEdit && styles.disabledButton,
-              ]}
-              onPress={handleSaveEdit}
-              disabled={savingEdit}
-            >
-              {savingEdit ? (
-                <ActivityIndicator color={colors.white} />
+            <ScrollView nestedScrollEnabled>
+              {loading ? (
+                <ActivityIndicator
+                  size="large"
+                  color={colors.primary}
+                  style={styles.emptyState}
+                />
+              ) : displayedOfficers.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  {selectedTab === 'ACTIVE'
+                    ? 'No active officers registered yet.'
+                    : 'No deactivated officers.'}
+                </Text>
               ) : (
-                <Text style={styles.modalSaveButtonText}>Save Changes</Text>
+                displayedOfficers.map(officer => (
+                  <View key={officer.id}>
+                    {renderOfficer({ item: officer })}
+                  </View>
+                ))
               )}
-            </Pressable>
+            </ScrollView>
           </View>
         </View>
-      </View>
-    </Modal>
-  </View>
-);
+      </Modal>
+
+      {/* Edit officer modal */}
+      <Modal
+        visible={editingOfficer !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingOfficer(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Edit Officer</Text>
+
+              <Pressable onPress={() => setEditingOfficer(null)}>
+                <Text style={styles.modalCloseText}>Close</Text>
+              </Pressable>
+            </View>
+
+            <Text style={styles.inputLabel}>Full Name *</Text>
+            <TextInput
+              style={styles.input}
+              value={editFullName}
+              onChangeText={setEditFullName}
+              placeholder="Enter full name"
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="words"
+            />
+
+            <Text style={styles.inputLabel}>Rank *</Text>
+            <TextInput
+              style={styles.input}
+              value={editRank}
+              onChangeText={setEditRank}
+              placeholder="Enter rank"
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="words"
+            />
+
+            <Text style={styles.inputLabel}>Service Number</Text>
+            <TextInput
+              style={styles.input}
+              value={editServiceNumber}
+              onChangeText={setEditServiceNumber}
+              placeholder="Enter service number (optional)"
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="characters"
+            />
+
+            <View style={styles.modalActions}>
+              <Pressable
+                style={styles.modalCancelButton}
+                onPress={() => setEditingOfficer(null)}
+                disabled={savingEdit}
+              >
+                <Text style={styles.modalCancelButtonText}>Cancel</Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.modalSaveButton,
+                  savingEdit && styles.disabledButton,
+                ]}
+                onPress={handleSaveEdit}
+                disabled={savingEdit}
+              >
+                {savingEdit ? (
+                  <ActivityIndicator color={colors.white} />
+                ) : (
+                  <Text style={styles.modalSaveButtonText}>Save Changes</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
 }
