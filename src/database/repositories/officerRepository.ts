@@ -10,6 +10,7 @@ export type Administrator = {
   id: number;
   first_name: string;
   last_name: string;
+  rank: string;
   service_number: string;
   platoon_number: string;
   officer_id: number;
@@ -318,9 +319,21 @@ export async function deleteOfficerAbsence(absenceId: number): Promise<void> {
 export async function getAdministrator(): Promise<Administrator | null> {
   const db = getDatabase();
 
-  const result = await db.executeAsync<Administrator>(
-    'SELECT * FROM administrators WHERE id = 1',
-  );
+  const result = await db.executeAsync<Administrator>(`
+    SELECT
+      a.id,
+      a.first_name,
+      a.last_name,
+      o.rank,
+      a.service_number,
+      a.platoon_number,
+      a.officer_id,
+      a.created_at,
+      a.updated_at
+    FROM administrators a
+    INNER JOIN officers o ON o.id = a.officer_id
+    WHERE a.id = 1
+  `);
 
   return result.rows.item(0) ?? null;
 }

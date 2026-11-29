@@ -284,6 +284,97 @@ const styles = StyleSheet.create({
     fontSize: 9,
     marginTop: 8,
   },
+    modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+
+  modalCard: {
+    width: '100%',
+    maxWidth: 450,
+    backgroundColor: colors.surface,
+    borderRadius: 20,
+    padding: 22,
+  },
+
+  modalEyebrow: {
+    color: colors.primary,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.3,
+    marginBottom: 9,
+  },
+
+  modalTitle: {
+    color: colors.text,
+    fontSize: 21,
+    fontWeight: '800',
+    marginBottom: 7,
+  },
+
+  modalDescription: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 19,
+    marginBottom: 20,
+  },
+
+  adminDetails: {
+    backgroundColor: colors.background,
+    borderRadius: 13,
+    padding: 14,
+    gap: 13,
+    marginBottom: 20,
+  },
+
+  adminDetailRow: {
+    gap: 4,
+  },
+
+  adminDetailLabel: {
+    color: colors.textSecondary,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+
+  adminDetailValue: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  modalActions: {
+    gap: 10,
+  },
+
+  modalButton: {
+    borderRadius: 11,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+
+  closeButton: {
+    backgroundColor: colors.primary,
+  },
+
+  closeButtonText: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+
+  deleteButton: {
+    backgroundColor: '#FCE8E6',
+  },
+
+  deleteButtonText: {
+    color: '#B42318',
+    fontSize: 13,
+    fontWeight: '800',
+  },
 });
 
 export default styles;

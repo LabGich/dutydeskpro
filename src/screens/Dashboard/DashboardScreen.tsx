@@ -1,6 +1,5 @@
-
 import React, { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 
@@ -14,6 +13,12 @@ import {
   type TodaysDutyOverview,
   type RecentDutyAllocation,
 } from '../../database/repositories/dashboardRepository';
+
+import {
+  getAdministrator,
+  deleteAdministrator,
+  type Administrator,
+} from '../../database/repositories/officerRepository';
 
 import styles from './DashboardScreen.styles';
 
@@ -109,6 +114,12 @@ export default function DashboardScreen() {
     RecentDutyAllocation[] | null
   >(null);
 
+  const [administrator, setAdministrator] = useState<Administrator | null>(
+    null,
+  );
+
+  const [adminModalVisible, setAdminModalVisible] = useState(false);
+
   useFocusEffect(
     useCallback(() => {
       let isMounted = true;
@@ -117,18 +128,24 @@ export default function DashboardScreen() {
         try {
           const currentDate = getLocalDate();
 
-          const [dashboardStats, dutyOverview, recentDuties] =
-            await Promise.all([
-              getDashboardStats(),
-              getTodaysDutyOverview(currentDate),
-              getRecentDutyAllocations(),
-            ]);
+          const [
+            dashboardStats,
+            dutyOverview,
+            recentDuties,
+            registeredAdministrator,
+          ] = await Promise.all([
+            getDashboardStats(),
+            getTodaysDutyOverview(currentDate),
+            getRecentDutyAllocations(),
+            getAdministrator(),
+          ]);
 
           if (isMounted) {
             setStats(dashboardStats);
             setTodayOverview(dutyOverview);
             setTodayDate(currentDate);
             setRecentAllocations(recentDuties);
+            setAdministrator(registeredAdministrator);
           }
         } catch {
           if (isMounted) {
@@ -395,6 +412,13 @@ export default function DashboardScreen() {
             description="Review and manage previous rosters."
             onPress={() => navigation.navigate('History')}
           />
+
+          <ModuleCard
+            icon="05"
+            title="Administrator Management"
+            description="View administrator details and manage registration."
+            onPress={() => setAdminModalVisible(true)}
+          />
         </View>
       </View>
 
@@ -407,6 +431,109 @@ export default function DashboardScreen() {
 
         <Text style={styles.footerVersion}>Version 1.0.0 · Local mode</Text>
       </View>
+      <Modal
+        visible={adminModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAdminModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalEyebrow}>DUTYDESKPRO ADMINISTRATION</Text>
+
+            <Text style={styles.modalTitle}>Administrator Profile</Text>
+
+            <Text style={styles.modalDescription}>
+              View the registered administrator's details.
+            </Text>
+
+            {administrator ? (
+              <View style={styles.adminDetails}>
+                <View style={styles.adminDetailRow}>
+                  <Text style={styles.adminDetailLabel}>FULL NAME</Text>
+                  <Text style={styles.adminDetailValue}>
+                    {administrator.first_name} {administrator.last_name}
+                  </Text>
+                </View>
+
+                <View style={styles.adminDetailRow}>
+                  <Text style={styles.adminDetailLabel}>RANK</Text>
+                  <Text style={styles.adminDetailValue}>
+                    {administrator.rank}
+                  </Text>
+                </View>
+
+                <View style={styles.adminDetailRow}>
+                  <Text style={styles.adminDetailLabel}>SERVICE NUMBER</Text>
+                  <Text style={styles.adminDetailValue}>
+                    {administrator.service_number}
+                  </Text>
+                </View>
+
+                <View style={styles.adminDetailRow}>
+                  <Text style={styles.adminDetailLabel}>PLATOON NUMBER</Text>
+                  <Text style={styles.adminDetailValue}>
+                    {administrator.platoon_number}
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <Text style={styles.modalDescription}>
+                No administrator profile was found.
+              </Text>
+            )}
+
+            <View style={styles.modalActions}>
+              <Pressable
+                style={[styles.modalButton, styles.closeButton]}
+                onPress={() => setAdminModalVisible(false)}
+              >
+                <Text style={styles.closeButtonText}>Close</Text>
+              </Pressable>
+
+              {administrator && (
+                <Pressable
+                  style={[styles.modalButton, styles.deleteButton]}
+                  onPress={() => {
+                    Alert.alert(
+                      'Delete Administrator',
+                      'Are you sure you want to delete this administrator registration? The linked officer will be deactivated, but historical duty records will be preserved. Registration will be required again the next time the app launches.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Delete',
+                          style: 'destructive',
+                          onPress: async () => {
+                            try {
+                              await deleteAdministrator();
+                              setAdministrator(null);
+                              setAdminModalVisible(false);
+
+                              Alert.alert(
+                                'Administrator Deleted',
+                                'The administrator registration has been deleted. The registration screen will appear the next time DutyDeskPro launches.',
+                              );
+                            } catch {
+                              Alert.alert(
+                                'Unable to Delete',
+                                'The administrator could not be deleted. Please try again.',
+                              );
+                            }
+                          },
+                        },
+                      ],
+                    );
+                  }}
+                >
+                  <Text style={styles.deleteButtonText}>
+                    Delete Administrator
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
