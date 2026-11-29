@@ -1,4 +1,3 @@
-
 import { getDatabase } from '../database';
 
 export type Workplace = {
@@ -59,10 +58,8 @@ export async function createWorkplace(
   } catch (error: unknown) {
     if (
       error instanceof Error &&
-      (
-        error.message.includes('already exists') ||
-        error.message.includes('Unable to create workplace')
-      )
+      (error.message.includes('already exists') ||
+        error.message.includes('Unable to create workplace'))
     ) {
       throw error;
     }
@@ -70,6 +67,85 @@ export async function createWorkplace(
     throw new Error(
       'Unable to create workplace. Please check the details and try again.',
     );
+  }
+}
+
+/**
+ * Updates an existing workplace.
+ */
+export async function updateWorkplace(
+  id: number,
+  input: CreateWorkplaceInput,
+): Promise<void> {
+  const db = getDatabase();
+
+  const name = input.name.trim();
+  const description = input.description?.trim() || null;
+
+  if (!name) {
+    throw new Error('Workplace name is required.');
+  }
+
+  const existingWorkplace = await db.executeAsync<{ id: number }>(
+    `SELECT id
+     FROM workplaces
+     WHERE LOWER(TRIM(name)) = LOWER(?)
+       AND id != ?
+     LIMIT 1`,
+    [name, id],
+  );
+
+  if (existingWorkplace.rows.length > 0) {
+    throw new Error(
+      'A workplace with this name already exists. Please use a different name.',
+    );
+  }
+
+  const result = await db.executeAsync(
+    `UPDATE workplaces
+     SET name = ?,
+         description = ?,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?`,
+    [name, description, id],
+  );
+
+  if (result.rowsAffected !== 1) {
+    throw new Error(
+      'Unable to update this workplace. Please refresh and try again.',
+    );
+  }
+}
+
+/**
+ * Permanently deletes a workplace only when it has no duty assignments.
+ */
+export async function deleteWorkplace(id: number): Promise<void> {
+  const db = getDatabase();
+
+  const assignments = await db.executeAsync<{ total: number }>(
+    `SELECT COUNT(*) AS total
+     FROM duty_assignments
+     WHERE workplace_id = ?`,
+    [id],
+  );
+
+  const assignmentCount = assignments.rows.item(0)?.total ?? 0;
+
+  if (assignmentCount > 0) {
+    throw new Error(
+      'This workplace has historical duty assignments and cannot be deleted. Deactivate it instead to preserve duty records.',
+    );
+  }
+
+  const result = await db.executeAsync(
+    `DELETE FROM workplaces
+     WHERE id = ?`,
+    [id],
+  );
+
+  if (result.rowsAffected !== 1) {
+    throw new Error('Unable to delete this workplace. It may no longer exist.');
   }
 }
 
@@ -92,9 +168,7 @@ export async function getAllWorkplaces(): Promise<Workplace[]> {
 /**
  * Retrieves a workplace by ID.
  */
-export async function getWorkplaceById(
-  id: number,
-): Promise<Workplace | null> {
+export async function getWorkplaceById(id: number): Promise<Workplace | null> {
   const db = getDatabase();
 
   const result = await db.executeAsync<Workplace>(
@@ -108,9 +182,7 @@ export async function getWorkplaceById(
 /**
  * Deactivates a workplace without deleting its record.
  */
-export async function deactivateWorkplace(
-  id: number,
-): Promise<void> {
+export async function deactivateWorkplace(id: number): Promise<void> {
   const db = getDatabase();
 
   await db.executeAsync(
