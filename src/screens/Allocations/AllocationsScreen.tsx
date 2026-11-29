@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 
-import { getAllOfficers } from '../../database/repositories/officerRepository';
+import { getAvailableOfficers } from '../../database/repositories/officerRepository';
 
 import { getAllWorkplaces } from '../../database/repositories/workplaceRepository';
 
@@ -72,7 +72,9 @@ export default function AllocationsScreen() {
   const loadData = useCallback(async () => {
     try {
       const [activeOfficers, activeWorkplaces] = await Promise.all([
-        getAllOfficers(),
+        /^\d{4}-\d{2}-\d{2}$/.test(dutyDate)
+          ? getAvailableOfficers(dutyDate)
+          : Promise.resolve([]),
         getAllWorkplaces(),
       ]);
 
@@ -91,7 +93,7 @@ export default function AllocationsScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [dutyDate]);
 
   useEffect(() => {
     loadData();
@@ -337,7 +339,12 @@ export default function AllocationsScreen() {
         <TextInput
           style={styles.input}
           value={dutyDate}
-          onChangeText={setDutyDate}
+          onChangeText={value => {
+            setDutyDate(value);
+            if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+              setAssignments([]);
+            }
+          }}
           placeholder="YYYY-MM-DD"
           placeholderTextColor={colors.textSecondary}
           keyboardType="numbers-and-punctuation"
