@@ -292,4 +292,18 @@ export async function runMigrations(db: NitroSQLiteConnection): Promise<void> {
       },
     ]);
   }
+  // Migration 7: Track actual duty roster edits.
+  if (currentVersion < 7) {
+    await db.executeBatchAsync([
+      {
+        query: `
+          ALTER TABLE duty_rosters
+          ADD COLUMN last_edited_at TEXT
+        `,
+      },
+      {
+        query: 'PRAGMA user_version = 7',
+      },
+    ]);
+  }
 }

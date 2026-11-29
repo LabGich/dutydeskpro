@@ -38,6 +38,7 @@ export type DutyRoster = {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  last_edited_at: string | null;
 };
 
 export type DutyRosterAssignment = {
@@ -48,6 +49,7 @@ export type DutyRosterAssignment = {
   officer_name: string;
   officer_rank: string;
   workplace_name: string;
+  workplace_notes: string | null;
 };
 
 export type OfficerAbsenceType = 'LEAVE' | 'OFF';

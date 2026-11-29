@@ -27,6 +27,7 @@ import {
 import {
   getAllOfficers,
   getAvailableOfficers,
+  getAdministrator,
 } from '../../database/repositories/officerRepository';
 import { getAllWorkplaces } from '../../database/repositories/workplaceRepository';
 
@@ -106,6 +107,12 @@ export default function HistoryScreen() {
   const [exportAssignments, setExportAssignments] = useState<
     DutyRosterAssignment[]
   >([]);
+
+  const [exportAdministrator, setExportAdministrator] = useState<{
+    full_name: string;
+    rank: string;
+    platoon_number: string;
+  } | null>(null);
 
   const rosterViewShotRef = useRef<any>(null);
   const exportLayoutReadyRef = useRef<((height: number) => void) | null>(null);
@@ -477,6 +484,20 @@ export default function HistoryScreen() {
         assignmentsByRoster[roster.id] ??
         (await getDutyRosterAssignments(roster.id));
 
+      const administrator = await getAdministrator();
+
+      if (!administrator) {
+        throw new Error(
+          'Administrator details are unavailable. Please register an administrator before exporting.',
+        );
+      }
+
+      setExportAdministrator({
+        full_name: `${administrator.first_name} ${administrator.last_name}`,
+        rank: administrator.rank,
+        platoon_number: administrator.platoon_number,
+      });
+
       setAssignmentsByRoster(current => ({
         ...current,
         [roster.id]: assignments,
@@ -527,6 +548,7 @@ export default function HistoryScreen() {
     } finally {
       exportLayoutReadyRef.current = null;
       setExportRoster(null);
+      setExportAdministrator(null);
       setExportAssignments([]);
       setExportingRosterId(null);
     }
@@ -1056,7 +1078,7 @@ export default function HistoryScreen() {
         <View pointerEvents="none" style={styles.exportCaptureContainer}>
           <ViewShot
             ref={rosterViewShotRef}
-            style={{ width: 1080 }}
+            style={styles.exportViewShot}
             options={{
               format: 'png',
               quality: 1,
@@ -1080,17 +1102,29 @@ export default function HistoryScreen() {
                 <Text style={styles.exportBrandSubtitle}>
                   DUTY ALLOCATION ROSTER
                 </Text>
+                <Text style={styles.exportPlatoon}>
+                  PLATOON {exportAdministrator?.platoon_number ?? ''}
+                </Text>
               </View>
 
               <View style={styles.exportAccentLine} />
 
               <Text style={styles.exportMainHeading}>Duty Roster</Text>
+              <Text style={styles.exportShiftHeading}>
+                SHIFT:{' '}
+                {exportRoster.shift_type === 'DAY' ? 'DAY DUTY' : 'NIGHT DUTY'}
+              </Text>
 
               <View style={styles.exportInfoGrid}>
                 <View style={styles.exportInfoItem}>
                   <Text style={styles.exportInfoLabel}>DUTY DATE</Text>
                   <Text style={styles.exportInfoValue}>
                     {formatDutyDate(exportRoster.duty_date)}
+                  </Text>
+                  <Text style={styles.exportInfoValue}>
+                    {new Date(
+                      `${exportRoster.duty_date}T00:00:00`,
+                    ).toLocaleDateString('en-GB', { weekday: 'long' })}
                   </Text>
                 </View>
 
@@ -1132,6 +1166,12 @@ export default function HistoryScreen() {
                       {workplaceName}
                     </Text>
 
+                    {workplaceAssignments[0]?.workplace_notes ? (
+                      <Text style={styles.exportWorkplaceNotes}>
+                        {workplaceAssignments[0].workplace_notes}
+                      </Text>
+                    ) : null}
+
                     {workplaceAssignments.map((assignment, index) => (
                       <View key={assignment.id} style={styles.exportOfficerRow}>
                         <Text style={styles.exportOfficerNumber}>
@@ -1165,6 +1205,39 @@ export default function HistoryScreen() {
                   </Text>
                 </View>
               ) : null}
+
+              <View style={styles.exportMetadataContainer}>
+                <Text style={styles.exportMetadataHeading}>
+                  REPORT INFORMATION
+                </Text>
+
+                <View>
+                  <Text style={styles.exportMetadataLabel}>PREPARED BY</Text>
+                  <Text style={styles.exportMetadataValue}>
+                    {exportAdministrator?.rank} {exportAdministrator?.full_name}
+                  </Text>
+                </View>
+
+                <View>
+                  <Text style={styles.exportMetadataLabel}>CREATED AT</Text>
+                  <Text style={styles.exportMetadataValue}>
+                    {new Date(
+                      `${exportRoster.created_at.replace(' ', 'T')}Z`,
+                    ).toLocaleString()}
+                  </Text>
+                </View>
+
+                {exportRoster.last_edited_at ? (
+                  <View>
+                    <Text style={styles.exportMetadataLabel}>UPDATED AT</Text>
+                    <Text style={styles.exportMetadataValue}>
+                      {new Date(
+                        `${exportRoster.last_edited_at.replace(' ', 'T')}Z`,
+                      ).toLocaleString()}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
 
               <View style={styles.exportFooter}>
                 <Text style={styles.exportFooterText}>

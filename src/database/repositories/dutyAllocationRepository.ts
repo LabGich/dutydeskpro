@@ -1,4 +1,3 @@
-
 import { getDatabase } from '../database';
 
 import type {
@@ -7,8 +6,7 @@ import type {
   DutyRosterAssignment,
 } from '../types';
 
-const INACTIVE_ASSIGNMENT_ERROR =
-  'OFFICER_OR_WORKPLACE_INACTIVE_OR_NOT_FOUND';
+const INACTIVE_ASSIGNMENT_ERROR = 'OFFICER_OR_WORKPLACE_INACTIVE_OR_NOT_FOUND';
 
 /**
  * Validates and normalises duty roster information.
@@ -42,9 +40,7 @@ function validateRosterInput(input: CreateDutyRosterInput) {
     throw new Error('Add at least one officer to the roster.');
   }
 
-  const officerIds = input.assignments.map(
-    assignment => assignment.officer_id,
-  );
+  const officerIds = input.assignments.map(assignment => assignment.officer_id);
 
   if (new Set(officerIds).size !== officerIds.length) {
     throw new Error(
@@ -76,8 +72,7 @@ function validateRosterInput(input: CreateDutyRosterInput) {
  * Converts database errors into understandable messages.
  */
 function getRosterErrorMessage(error: unknown): string {
-  const message =
-    error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : String(error);
 
   if (message.includes('OFFICER_ALREADY_ASSIGNED_FOR_DATE')) {
     return (
@@ -105,7 +100,9 @@ function getRosterErrorMessage(error: unknown): string {
  * Must be called inside the existing database transaction.
  */
 async function insertActiveAssignment(
-  tx: Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0],
+  tx: Parameters<
+    Parameters<ReturnType<typeof getDatabase>['transaction']>[0]
+  >[0],
   rosterId: number,
   officerId: number,
   workplaceId: number,
@@ -209,11 +206,12 @@ export async function updateDutyRoster(
       const updateResult = await tx.executeAsync(
         `UPDATE duty_rosters
          SET duty_date = ?,
-             shift_type = ?,
-             main_place = ?,
-             notes = ?,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
+            shift_type = ?,
+            main_place = ?,
+            notes = ?,
+            updated_at = CURRENT_TIMESTAMP,
+            last_edited_at = CURRENT_TIMESTAMP
+        WHERE id = ?`,
         [
           validated.dutyDate,
           validated.shiftType,
@@ -312,11 +310,7 @@ export async function getOfficerIdsAssignedOnDate(
        ON dr.id = da.roster_id
      WHERE dr.duty_date = ?
        AND (? IS NULL OR dr.id != ?)`,
-    [
-      dutyDate,
-      excludeRosterId ?? null,
-      excludeRosterId ?? null,
-    ],
+    [dutyDate, excludeRosterId ?? null, excludeRosterId ?? null],
   );
 
   return result.rows._array.map(row => row.officer_id);
@@ -338,7 +332,8 @@ export async function getDutyRosterAssignments(
        da.workplace_id,
        o.full_name AS officer_name,
        o.rank AS officer_rank,
-       w.name AS workplace_name
+       w.name AS workplace_name,
+       w.description AS workplace_notes
      FROM duty_assignments da
      INNER JOIN officers o ON o.id = da.officer_id
      INNER JOIN workplaces w ON w.id = da.workplace_id

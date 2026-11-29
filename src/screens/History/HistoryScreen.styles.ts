@@ -1,4 +1,3 @@
-
 import { StyleSheet } from 'react-native';
 import colors from '../../theme/colors';
 
@@ -379,7 +378,7 @@ const styles = StyleSheet.create({
   cancelButtonText: {
     color: colors.text,
   },
-    // Roster PNG export button
+  // Roster PNG export button
   exportButton: {
     backgroundColor: colors.accent,
   },
@@ -389,6 +388,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: -2000,
     top: 0,
+    width: 1080,
+  },
+
+  exportViewShot: {
     width: 1080,
   },
 
@@ -418,6 +421,22 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     letterSpacing: 3,
     marginTop: 8,
+  },
+
+  exportPlatoon: {
+    fontSize: 25,
+    fontWeight: '800',
+    color: colors.text,
+    letterSpacing: 2,
+    marginTop: 12,
+  },
+
+  exportShiftHeading: {
+    fontSize: 30,
+    fontWeight: '900',
+    color: colors.primary,
+    marginBottom: 25,
+    letterSpacing: 2,
   },
 
   exportAccentLine: {
@@ -491,22 +510,22 @@ const styles = StyleSheet.create({
   },
 
   exportOfficerNumber: {
-    width: 45,
-    fontSize: 20,
+    width: 50,
+    fontSize: 25,
     fontWeight: '700',
     color: colors.textSecondary,
   },
 
   exportOfficerName: {
     flex: 1,
-    fontSize: 23,
-    fontWeight: '700',
+    fontSize: 29,
+    fontWeight: '800',
     color: colors.text,
   },
 
   exportOfficerRank: {
-    fontSize: 19,
-    fontWeight: '600',
+    fontSize: 23,
+    fontWeight: '700',
     color: colors.textSecondary,
     marginLeft: 15,
   },
@@ -528,6 +547,42 @@ const styles = StyleSheet.create({
     fontSize: 21,
     lineHeight: 32,
     color: colors.text,
+  },
+
+  exportWorkplaceNotes: {
+    fontSize: 21,
+    lineHeight: 31,
+    color: colors.textSecondary,
+    marginTop: 8,
+  },
+
+  exportMetadataContainer: {
+    marginTop: 35,
+    padding: 24,
+    backgroundColor: colors.background,
+    borderRadius: 14,
+    gap: 15,
+  },
+
+  exportMetadataHeading: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: colors.text,
+    marginBottom: 5,
+  },
+
+  exportMetadataLabel: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.textSecondary,
+    marginBottom: 5,
+  },
+
+  exportMetadataValue: {
+    fontSize: 21,
+    fontWeight: '700',
+    color: colors.text,
+    lineHeight: 29,
   },
 
   exportFooter: {
