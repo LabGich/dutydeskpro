@@ -1,9 +1,6 @@
-
 import type { NitroSQLiteConnection } from 'react-native-nitro-sqlite';
 
-export async function runMigrations(
-  db: NitroSQLiteConnection,
-): Promise<void> {
+export async function runMigrations(db: NitroSQLiteConnection): Promise<void> {
   const result = await db.executeAsync<{ user_version: number }>(
     'PRAGMA user_version',
   );
@@ -171,7 +168,6 @@ export async function runMigrations(
     ]);
   }
 
-
   // Migration 4: An officer may only have one duty allocation
   // per calendar date, regardless of shift or workplace.
   if (currentVersion < 4) {
@@ -272,4 +268,28 @@ export async function runMigrations(
     ]);
   }
 
+  // Migration 6: Local administrator registration.
+  if (currentVersion < 6) {
+    await db.executeBatchAsync([
+      {
+        query: `
+          CREATE TABLE IF NOT EXISTS administrators (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            first_name TEXT NOT NULL,
+            last_name TEXT NOT NULL,
+            service_number TEXT NOT NULL UNIQUE,
+            platoon_number TEXT NOT NULL,
+            officer_id INTEGER NOT NULL UNIQUE,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (officer_id)
+              REFERENCES officers(id) ON DELETE RESTRICT
+          )
+        `,
+      },
+      {
+        query: 'PRAGMA user_version = 6',
+      },
+    ]);
+  }
 }

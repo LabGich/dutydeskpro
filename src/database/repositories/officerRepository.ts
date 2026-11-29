@@ -6,6 +6,25 @@ import type {
   CreateOfficerAbsenceInput,
 } from '../types';
 
+export type Administrator = {
+  id: number;
+  first_name: string;
+  last_name: string;
+  service_number: string;
+  platoon_number: string;
+  officer_id: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreateAdministratorInput = {
+  first_name: string;
+  last_name: string;
+  rank: string;
+  service_number: string;
+  platoon_number: string;
+};
+
 /**
  * Registers a new officer.
  */
@@ -291,4 +310,139 @@ export async function deleteOfficerAbsence(absenceId: number): Promise<void> {
       'Unable to delete this leave/off period. Please refresh and try again.',
     );
   }
+}
+
+/**
+ * Retrieves the locally registered administrator.
+ */
+export async function getAdministrator(): Promise<Administrator | null> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<Administrator>(
+    'SELECT * FROM administrators WHERE id = 1',
+  );
+
+  return result.rows.item(0) ?? null;
+}
+
+/**
+ * Registers the administrator and creates their linked officer record.
+ */
+export async function createAdministrator(
+  input: CreateAdministratorInput,
+): Promise<number> {
+  const db = getDatabase();
+
+  const firstName = input.first_name.trim();
+  const lastName = input.last_name.trim();
+  const rank = input.rank.trim();
+  const serviceNumber = input.service_number.trim();
+  const platoonNumber = input.platoon_number.trim();
+
+  if (!firstName || !lastName || !rank || !serviceNumber || !platoonNumber) {
+    throw new Error('Please complete all administrator registration fields.');
+  }
+
+  const existingAdministrator = await getAdministrator();
+
+  if (existingAdministrator) {
+    throw new Error(
+      'An administrator is already registered. Delete the existing registration before adding another.',
+    );
+  }
+
+  let officerId: number | undefined;
+
+  try {
+    const officerResult = await db.executeAsync(
+      `INSERT INTO officers (service_number, full_name, rank)
+       VALUES (?, ?, ?)`,
+      [serviceNumber, `${firstName} ${lastName}`, rank],
+    );
+
+    if (officerResult.insertId === undefined) {
+      throw new Error('Unable to create the administrator officer record.');
+    }
+
+    officerId = officerResult.insertId;
+
+    await db.executeAsync(
+      `INSERT INTO administrators (
+         id,
+         first_name,
+         last_name,
+         service_number,
+         platoon_number,
+         officer_id
+       )
+       VALUES (1, ?, ?, ?, ?, ?)`,
+      [firstName, lastName, serviceNumber, platoonNumber, officerId],
+    );
+
+    return officerId;
+  } catch (error: unknown) {
+    if (officerId !== undefined) {
+      try {
+        await db.executeAsync('DELETE FROM officers WHERE id = ?', [officerId]);
+      } catch (cleanupError) {
+        console.error(
+          'Unable to clean up incomplete administrator registration:',
+          cleanupError,
+        );
+      }
+    }
+
+    const message = error instanceof Error ? error.message : String(error);
+
+    if (message.includes('officers.service_number')) {
+      throw new Error(
+        'This service number is already registered. Please check the number.',
+      );
+    }
+
+    if (message.includes('administrators.id')) {
+      throw new Error('An administrator is already registered.');
+    }
+
+    if (message.includes('administrators.service_number')) {
+      throw new Error(
+        'This administrator service number is already registered.',
+      );
+    }
+
+    if (
+      error instanceof Error &&
+      error.message.startsWith('Unable to create')
+    ) {
+      throw error;
+    }
+
+    throw new Error(
+      'Unable to register administrator. Please check the details and try again.',
+    );
+  }
+}
+
+/**
+ * Deletes the administrator registration while preserving
+ * the linked officer's historical duty assignments.
+ */
+export async function deleteAdministrator(): Promise<void> {
+  const db = getDatabase();
+
+  const administrator = await getAdministrator();
+
+  if (!administrator) {
+    throw new Error('No administrator registration was found.');
+  }
+
+  await db.executeAsync('DELETE FROM administrators WHERE id = 1');
+
+  await db.executeAsync(
+    `UPDATE officers
+     SET is_active = 0,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?`,
+    [administrator.officer_id],
+  );
 }
