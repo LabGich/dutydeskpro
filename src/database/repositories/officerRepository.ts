@@ -82,6 +82,111 @@ export async function createOfficer(
   }
 }
 
+
+/**
+ * Updates an existing officer's details.
+ */
+export async function updateOfficer(
+  id: number,
+  input: CreateOfficerInput,
+): Promise<void> {
+  const db = getDatabase();
+
+  const fullName = input.full_name.trim();
+  const rank = input.rank.trim();
+  const serviceNumber = input.service_number?.trim() || null;
+
+  if (!fullName) {
+    throw new Error('Officer name is required.');
+  }
+
+  if (!rank) {
+    throw new Error('Officer rank is required.');
+  }
+
+  try {
+    const result = await db.executeAsync(
+      `UPDATE officers
+       SET full_name = ?,
+           rank = ?,
+           service_number = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [fullName, rank, serviceNumber, id],
+    );
+
+    if (result.rowsAffected !== 1) {
+      throw new Error('Officer not found. Please refresh and try again.');
+    }
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    if (message.includes('UNIQUE constraint failed: officers.service_number')) {
+      throw new Error(
+        'This service number is already registered to another officer.',
+      );
+    }
+
+    if (message.startsWith('Officer not found')) {
+      throw error;
+    }
+
+    throw new Error('Unable to update officer. Please check the details.');
+  }
+}
+
+/**
+ * Permanently deletes an officer only when no records depend on them.
+ */
+export async function deleteOfficer(id: number): Promise<void> {
+  const db = getDatabase();
+
+  const administrator = await db.executeAsync<{ id: number }>(
+    'SELECT id FROM administrators WHERE officer_id = ? LIMIT 1',
+    [id],
+  );
+
+  if (administrator.rows.length > 0) {
+    throw new Error(
+      'This officer is linked to the registered administrator. Delete the administrator registration first if you intend to remove this officer.',
+    );
+  }
+
+  const assignments = await db.executeAsync<{ id: number }>(
+    'SELECT id FROM duty_assignments WHERE officer_id = ? LIMIT 1',
+    [id],
+  );
+
+  if (assignments.rows.length > 0) {
+    throw new Error(
+      'This officer has historical duty assignments and cannot be permanently deleted. Deactivate the officer instead.',
+    );
+  }
+
+  const absences = await db.executeAsync<{ id: number }>(
+    'SELECT id FROM officer_absences WHERE officer_id = ? LIMIT 1',
+    [id],
+  );
+
+  if (absences.rows.length > 0) {
+    throw new Error(
+      'This officer has leave/off records. Delete those records before permanently deleting the officer.',
+    );
+  }
+
+  const result = await db.executeAsync(
+    'DELETE FROM officers WHERE id = ?',
+    [id],
+  );
+
+  if (result.rowsAffected !== 1) {
+    throw new Error(
+      'Unable to delete this officer. Please refresh and try again.',
+    );
+  }
+}
+
+
 /**
  * Retrieves all active officers.
  */

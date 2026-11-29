@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   Pressable,
   Text,
   TextInput,
@@ -18,6 +19,8 @@ import {
   getDeactivatedOfficers,
   getOfficerAbsences,
   reactivateOfficer,
+  updateOfficer,
+  deleteOfficer,
 } from '../../database/repositories/officerRepository';
 
 import type {
@@ -51,6 +54,12 @@ export default function OfficersScreen() {
   const [absenceNotes, setAbsenceNotes] = useState('');
   const [loadingAbsences, setLoadingAbsences] = useState(false);
   const [savingAbsence, setSavingAbsence] = useState(false);
+
+  const [editingOfficer, setEditingOfficer] = useState<Officer | null>(null);
+  const [editFullName, setEditFullName] = useState('');
+  const [editRank, setEditRank] = useState('');
+  const [editServiceNumber, setEditServiceNumber] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -118,6 +127,82 @@ export default function OfficersScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleOpenEdit = (officer: Officer) => {
+    setEditingOfficer(officer);
+    setEditFullName(officer.full_name);
+    setEditRank(officer.rank);
+    setEditServiceNumber(officer.service_number ?? '');
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingOfficer || savingEdit) {
+      return;
+    }
+
+    if (!editFullName.trim()) {
+      Alert.alert(
+        'Missing information',
+        'Please enter the officer’s full name.',
+      );
+      return;
+    }
+
+    if (!editRank.trim()) {
+      Alert.alert('Missing information', 'Please enter the officer’s rank.');
+      return;
+    }
+
+    setSavingEdit(true);
+
+    try {
+      await updateOfficer(editingOfficer.id, {
+        full_name: editFullName,
+        rank: editRank,
+        service_number: editServiceNumber,
+      });
+
+      setEditingOfficer(null);
+      await loadOfficers();
+
+      Alert.alert('Success', 'Officer details updated successfully.');
+    } catch (error) {
+      Alert.alert(
+        'Update failed',
+        error instanceof Error
+          ? error.message
+          : 'Unable to update officer. Please try again.',
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteOfficer = (officer: Officer) => {
+    Alert.alert(
+      'Permanently delete officer?',
+      `Are you sure you want to permanently delete ${officer.full_name}? Officers with historical duty assignments or linked records cannot be deleted.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteOfficer(officer.id);
+              await loadOfficers();
+              Alert.alert('Deleted', 'Officer deleted successfully.');
+            } catch (error) {
+              Alert.alert(
+                'Unable to delete officer',
+                error instanceof Error ? error.message : 'Please try again.',
+              );
+            }
+          },
+        },
+      ],
+    );
   };
 
   const handleDeactivate = (officer: Officer) => {
@@ -309,6 +394,13 @@ export default function OfficersScreen() {
         {isActive ? (
           <View style={styles.officerActions}>
             <Pressable
+              style={styles.editButton}
+              onPress={() => handleOpenEdit(item)}
+            >
+              <Text style={styles.editButtonText}>Edit</Text>
+            </Pressable>
+
+            <Pressable
               style={styles.registerButton}
               onPress={() => handleOpenAbsences(item)}
             >
@@ -321,14 +413,37 @@ export default function OfficersScreen() {
             >
               <Text style={styles.deactivateButtonText}>Deactivate</Text>
             </Pressable>
+
+            <Pressable
+              style={styles.deactivateButton}
+              onPress={() => handleDeleteOfficer(item)}
+            >
+              <Text style={styles.deactivateButtonText}>Delete</Text>
+            </Pressable>
           </View>
         ) : (
-          <Pressable
-            style={styles.reactivateButton}
-            onPress={() => handleReactivate(item)}
-          >
-            <Text style={styles.reactivateButtonText}>Reactivate</Text>
-          </Pressable>
+          <View style={styles.officerActions}>
+            <Pressable
+              style={styles.editButton}
+              onPress={() => handleOpenEdit(item)}
+            >
+              <Text style={styles.editButtonText}>Edit</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.reactivateButton}
+              onPress={() => handleReactivate(item)}
+            >
+              <Text style={styles.reactivateButtonText}>Reactivate</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.deactivateButton}
+              onPress={() => handleDeleteOfficer(item)}
+            >
+              <Text style={styles.deactivateButtonText}>Delete</Text>
+            </Pressable>
+          </View>
         )}
       </View>
     );
@@ -338,8 +453,8 @@ export default function OfficersScreen() {
     selectedTab === 'ACTIVE' ? activeOfficers : deactivatedOfficers;
 
   return (
+  <View style={styles.container}>
     <FlatList
-      style={styles.container}
       contentContainerStyle={styles.content}
       data={displayedOfficers}
       keyExtractor={item => item.id.toString()}
@@ -612,5 +727,80 @@ export default function OfficersScreen() {
         )
       }
     />
-  );
+
+    <Modal
+      visible={editingOfficer !== null}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setEditingOfficer(null)}
+    >
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Edit Officer</Text>
+
+            <Pressable onPress={() => setEditingOfficer(null)}>
+              <Text style={styles.modalCloseText}>Close</Text>
+            </Pressable>
+          </View>
+
+          <Text style={styles.inputLabel}>Full Name *</Text>
+          <TextInput
+            style={styles.input}
+            value={editFullName}
+            onChangeText={setEditFullName}
+            placeholder="Enter full name"
+            placeholderTextColor={colors.textSecondary}
+            autoCapitalize="words"
+          />
+
+          <Text style={styles.inputLabel}>Rank *</Text>
+          <TextInput
+            style={styles.input}
+            value={editRank}
+            onChangeText={setEditRank}
+            placeholder="Enter rank"
+            placeholderTextColor={colors.textSecondary}
+            autoCapitalize="words"
+          />
+
+          <Text style={styles.inputLabel}>Service Number</Text>
+          <TextInput
+            style={styles.input}
+            value={editServiceNumber}
+            onChangeText={setEditServiceNumber}
+            placeholder="Enter service number (optional)"
+            placeholderTextColor={colors.textSecondary}
+            autoCapitalize="characters"
+          />
+
+          <View style={styles.modalActions}>
+            <Pressable
+              style={styles.modalCancelButton}
+              onPress={() => setEditingOfficer(null)}
+              disabled={savingEdit}
+            >
+              <Text style={styles.modalCancelButtonText}>Cancel</Text>
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.modalSaveButton,
+                savingEdit && styles.disabledButton,
+              ]}
+              onPress={handleSaveEdit}
+              disabled={savingEdit}
+            >
+              {savingEdit ? (
+                <ActivityIndicator color={colors.white} />
+              ) : (
+                <Text style={styles.modalSaveButtonText}>Save Changes</Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  </View>
+);
 }
