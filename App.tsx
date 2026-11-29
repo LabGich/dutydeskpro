@@ -15,6 +15,14 @@ import {
 import { NavigationContainer } from '@react-navigation/native';
 
 import AppNavigator from './src/navigation/AppNavigator';
+
+import AdministratorRegistrationScreen from
+  './src/screens/Administrator/AdministratorRegistrationScreen';
+
+import {
+  getAdministrator,
+} from './src/database/repositories/officerRepository';
+
 import { initialiseDatabase } from './src/database/database';
 
 import colors from './src/theme/colors';
@@ -23,28 +31,41 @@ import styles from './App.styles';
 export default function App() {
   const [databaseReady, setDatabaseReady] = useState(false);
   const [databaseError, setDatabaseError] = useState(false);
+  const [administratorExists, setAdministratorExists] =
+    useState<boolean | null>(null);
 
   useEffect(() => {
     let mounted = true;
 
-    initialiseDatabase()
-      .then(() => {
+    const prepareApp = async () => {
+      try {
+        await initialiseDatabase();
+
+        const administrator = await getAdministrator();
+
         if (mounted) {
+          setAdministratorExists(!!administrator);
           setDatabaseReady(true);
         }
-      })
-      .catch((error: unknown) => {
-        console.error('Database initialisation failed:', error);
+      } catch (error: unknown) {
+        console.error('App initialisation failed:', error);
 
         if (mounted) {
           setDatabaseError(true);
         }
-      });
+      }
+    };
+
+    prepareApp();
 
     return () => {
       mounted = false;
     };
   }, []);
+
+  const handleAdministratorRegistered = () => {
+    setAdministratorExists(true);
+  };
 
   return (
     <SafeAreaProvider>
@@ -54,7 +75,11 @@ export default function App() {
         style={styles.container}
         edges={['top', 'left', 'right']}
       >
-        {databaseReady ? (
+        {databaseReady && administratorExists === false ? (
+          <AdministratorRegistrationScreen
+            onRegistered={handleAdministratorRegistered}
+          />
+        ) : databaseReady && administratorExists === true ? (
           <NavigationContainer>
             <AppNavigator />
           </NavigationContainer>
