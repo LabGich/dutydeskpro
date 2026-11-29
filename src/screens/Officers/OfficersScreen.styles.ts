@@ -35,6 +35,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
     color: colors.text,
+    marginBottom: 4,
   },
   inputLabel: {
     fontSize: 13,
@@ -44,35 +45,38 @@ const styles = StyleSheet.create({
     marginBottom: 7,
   },
   input: {
-    height: 48,
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 9,
     paddingHorizontal: 12,
+    paddingVertical: 10,
     fontSize: 14,
     color: colors.text,
     backgroundColor: colors.background,
   },
   registerButton: {
-    height: 48,
+    minHeight: 40,
+    paddingHorizontal: 12,
     backgroundColor: colors.primary,
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 22,
+    marginTop: 12,
   },
   disabledButton: {
     opacity: 0.6,
   },
   registerButtonText: {
     color: colors.white,
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '700',
   },
   listHeading: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginTop: 20,
     marginBottom: 14,
   },
   totalCount: {
@@ -127,6 +131,11 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 10,
   },
+  officerActions: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 8,
+  },
   officerName: {
     fontSize: 15,
     fontWeight: '700',
@@ -147,6 +156,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     backgroundColor: '#FCECEC',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   deactivateButtonText: {
     color: colors.danger,
@@ -154,15 +165,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   reactivateButton: {
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     borderRadius: 8,
     backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   reactivateButtonText: {
     color: colors.primary,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   emptyState: {
     marginTop: 25,

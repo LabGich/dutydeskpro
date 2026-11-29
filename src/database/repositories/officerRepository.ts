@@ -1,4 +1,3 @@
-
 import { getDatabase } from '../database';
 import type {
   Officer,
@@ -40,13 +39,10 @@ export async function createOfficer(
 
     return result.insertId;
   } catch (error: unknown) {
-    const errorMessage =
-      error instanceof Error ? error.message : String(error);
+    const errorMessage = error instanceof Error ? error.message : String(error);
 
     if (
-      errorMessage.includes(
-        'UNIQUE constraint failed: officers.service_number',
-      )
+      errorMessage.includes('UNIQUE constraint failed: officers.service_number')
     ) {
       throw new Error(
         'This service number is already registered. Please check the number and try again.',
@@ -85,9 +81,7 @@ export async function getAllOfficers(): Promise<Officer[]> {
 /**
  * Retrieves an officer by database ID.
  */
-export async function getOfficerById(
-  id: number,
-): Promise<Officer | null> {
+export async function getOfficerById(id: number): Promise<Officer | null> {
   const db = getDatabase();
 
   const result = await db.executeAsync<Officer>(
@@ -168,10 +162,14 @@ export async function createOfficerAbsence(
       return false;
     }
 
-    const parsed = new Date(`${value}T00:00:00`);
+    const [year, month, day] = value.split('-').map(Number);
+
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+
     return (
-      !Number.isNaN(parsed.getTime()) &&
-      parsed.toISOString().slice(0, 10) === value
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() === month - 1 &&
+      parsed.getUTCDate() === day
     );
   };
 
@@ -180,9 +178,7 @@ export async function createOfficerAbsence(
   }
 
   if (endDate < startDate) {
-    throw new Error(
-      'The end date cannot be earlier than the start date.',
-    );
+    throw new Error('The end date cannot be earlier than the start date.');
   }
 
   const officerResult = await db.executeAsync<Officer>(
@@ -191,9 +187,7 @@ export async function createOfficerAbsence(
   );
 
   if (!officerResult.rows.item(0)) {
-    throw new Error(
-      'This officer is not active or could not be found.',
-    );
+    throw new Error('This officer is not active or could not be found.');
   }
 
   const overlapResult = await db.executeAsync<{ id: number }>(
@@ -222,13 +216,7 @@ export async function createOfficerAbsence(
          notes
        )
        VALUES (?, ?, ?, ?, ?)`,
-      [
-        input.officer_id,
-        input.absence_type,
-        startDate,
-        endDate,
-        notes,
-      ],
+      [input.officer_id, input.absence_type, startDate, endDate, notes],
     );
 
     if (result.insertId === undefined) {
@@ -237,9 +225,7 @@ export async function createOfficerAbsence(
 
     return result.insertId;
   } catch {
-    throw new Error(
-      'Unable to save the leave/off period. Please try again.',
-    );
+    throw new Error('Unable to save the leave/off period. Please try again.');
   }
 }
 
@@ -292,9 +278,7 @@ export async function getAvailableOfficers(
 /**
  * Deletes a leave/off period.
  */
-export async function deleteOfficerAbsence(
-  absenceId: number,
-): Promise<void> {
+export async function deleteOfficerAbsence(absenceId: number): Promise<void> {
   const db = getDatabase();
 
   const result = await db.executeAsync(

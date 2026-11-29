@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,13 +11,20 @@ import {
 
 import {
   createOfficer,
+  createOfficerAbsence,
   deactivateOfficer,
+  deleteOfficerAbsence,
   getAllOfficers,
   getDeactivatedOfficers,
+  getOfficerAbsences,
   reactivateOfficer,
 } from '../../database/repositories/officerRepository';
 
-import type { Officer } from '../../database/types';
+import type {
+  Officer,
+  OfficerAbsence,
+  OfficerAbsenceType,
+} from '../../database/types';
 
 import colors from '../../theme/colors';
 import styles from './OfficersScreen.styles';
@@ -34,6 +40,17 @@ export default function OfficersScreen() {
   const [fullName, setFullName] = useState('');
   const [rank, setRank] = useState('');
   const [serviceNumber, setServiceNumber] = useState('');
+
+  const [selectedAbsenceOfficer, setSelectedAbsenceOfficer] =
+    useState<Officer | null>(null);
+
+  const [officerAbsences, setOfficerAbsences] = useState<OfficerAbsence[]>([]);
+  const [absenceType, setAbsenceType] = useState<OfficerAbsenceType>('LEAVE');
+  const [absenceStartDate, setAbsenceStartDate] = useState('');
+  const [absenceEndDate, setAbsenceEndDate] = useState('');
+  const [absenceNotes, setAbsenceNotes] = useState('');
+  const [loadingAbsences, setLoadingAbsences] = useState(false);
+  const [savingAbsence, setSavingAbsence] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -61,7 +78,10 @@ export default function OfficersScreen() {
 
   const handleRegister = async () => {
     if (!fullName.trim()) {
-      Alert.alert('Missing information', 'Please enter the officer’s full name.');
+      Alert.alert(
+        'Missing information',
+        'Please enter the officer’s full name.',
+      );
       return;
     }
 
@@ -150,6 +170,125 @@ export default function OfficersScreen() {
     );
   };
 
+  const handleOpenAbsences = async (officer: Officer) => {
+    setSelectedAbsenceOfficer(officer);
+    setOfficerAbsences([]);
+    setLoadingAbsences(true);
+
+    try {
+      const records = await getOfficerAbsences(officer.id);
+      setOfficerAbsences(records);
+    } catch (error) {
+      console.error('Unable to load officer absences:', error);
+      Alert.alert('Error', 'Unable to load leave/off records.');
+    } finally {
+      setLoadingAbsences(false);
+    }
+  };
+
+  const handleSaveAbsence = async () => {
+    if (!selectedAbsenceOfficer || savingAbsence) {
+      return;
+    }
+
+    if (!absenceStartDate.trim() || !absenceEndDate.trim()) {
+      Alert.alert(
+        'Missing dates',
+        'Please enter both the start date and end date.',
+      );
+      return;
+    }
+
+    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+    if (
+      !datePattern.test(absenceStartDate.trim()) ||
+      !datePattern.test(absenceEndDate.trim())
+    ) {
+      Alert.alert(
+        'Invalid date',
+        'Enter dates in YYYY-MM-DD format, for example 2026-12-01.',
+      );
+      return;
+    }
+
+    if (absenceEndDate.trim() < absenceStartDate.trim()) {
+      Alert.alert(
+        'Invalid date range',
+        'The end date cannot be earlier than the start date.',
+      );
+      return;
+    }
+
+    setSavingAbsence(true);
+
+    try {
+      await createOfficerAbsence({
+        officer_id: selectedAbsenceOfficer.id,
+        absence_type: absenceType,
+        start_date: absenceStartDate.trim(),
+        end_date: absenceEndDate.trim(),
+        notes: absenceNotes.trim(),
+      });
+
+      const records = await getOfficerAbsences(selectedAbsenceOfficer.id);
+      setOfficerAbsences(records);
+
+      setAbsenceStartDate('');
+      setAbsenceEndDate('');
+      setAbsenceNotes('');
+
+      Alert.alert('Success', 'Leave/off period recorded successfully.');
+    } catch (error) {
+      console.error('Unable to save officer absence:', error);
+
+      Alert.alert(
+        'Unable to record absence',
+        error instanceof Error
+          ? error.message
+          : 'Please check the dates and try again.',
+      );
+    } finally {
+      setSavingAbsence(false);
+    }
+  };
+
+  const handleDeleteAbsence = (absence: OfficerAbsence) => {
+    Alert.alert(
+      'Delete absence record?',
+      'Are you sure you want to delete this leave/off period?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteOfficerAbsence(absence.id);
+
+              if (selectedAbsenceOfficer) {
+                const records = await getOfficerAbsences(
+                  selectedAbsenceOfficer.id,
+                );
+                setOfficerAbsences(records);
+              }
+
+              Alert.alert('Deleted', 'The absence record was deleted.');
+            } catch (error) {
+              console.error('Unable to delete absence:', error);
+              Alert.alert('Error', 'Unable to delete the absence record.');
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const formatAbsenceDate = (date: string) => {
+    const [year, month, day] = date.split('-');
+    return `${day}/${month}/${year}`;
+  };
+
   const renderOfficer = ({ item }: { item: Officer }) => {
     const isActive = item.is_active === 1;
 
@@ -168,12 +307,21 @@ export default function OfficersScreen() {
         </View>
 
         {isActive ? (
-          <Pressable
-            style={styles.deactivateButton}
-            onPress={() => handleDeactivate(item)}
-          >
-            <Text style={styles.deactivateButtonText}>Deactivate</Text>
-          </Pressable>
+          <View style={styles.officerActions}>
+            <Pressable
+              style={styles.registerButton}
+              onPress={() => handleOpenAbsences(item)}
+            >
+              <Text style={styles.registerButtonText}>Leave / Off</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.deactivateButton}
+              onPress={() => handleDeactivate(item)}
+            >
+              <Text style={styles.deactivateButtonText}>Deactivate</Text>
+            </Pressable>
+          </View>
         ) : (
           <Pressable
             style={styles.reactivateButton}
@@ -243,22 +391,162 @@ export default function OfficersScreen() {
             />
 
             <Pressable
-              style={[
-                styles.registerButton,
-                saving && styles.disabledButton,
-              ]}
+              style={[styles.registerButton, saving && styles.disabledButton]}
               onPress={handleRegister}
               disabled={saving}
             >
               {saving ? (
                 <ActivityIndicator color={colors.white} />
               ) : (
-                <Text style={styles.registerButtonText}>
-                  Register Officer
-                </Text>
+                <Text style={styles.registerButtonText}>Register Officer</Text>
               )}
             </Pressable>
           </View>
+
+          {selectedAbsenceOfficer ? (
+            <View style={styles.formCard}>
+              <Text style={styles.sectionTitle}>
+                Leave / Off — {selectedAbsenceOfficer.full_name}
+              </Text>
+
+              <Text style={styles.inputLabel}>Absence Type</Text>
+
+              <View style={styles.tabsContainer}>
+                <Pressable
+                  style={[
+                    styles.tab,
+                    absenceType === 'LEAVE' && styles.activeTab,
+                  ]}
+                  onPress={() => setAbsenceType('LEAVE')}
+                >
+                  <Text
+                    style={[
+                      styles.tabText,
+                      absenceType === 'LEAVE' && styles.activeTabText,
+                    ]}
+                  >
+                    Leave
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  style={[
+                    styles.tab,
+                    absenceType === 'OFF' && styles.activeTab,
+                  ]}
+                  onPress={() => setAbsenceType('OFF')}
+                >
+                  <Text
+                    style={[
+                      styles.tabText,
+                      absenceType === 'OFF' && styles.activeTabText,
+                    ]}
+                  >
+                    Off
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.inputLabel}>Start Date (YYYY-MM-DD) *</Text>
+              <TextInput
+                style={styles.input}
+                value={absenceStartDate}
+                onChangeText={setAbsenceStartDate}
+                placeholder="2026-12-01"
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="none"
+              />
+
+              <Text style={styles.inputLabel}>End Date (YYYY-MM-DD) *</Text>
+              <TextInput
+                style={styles.input}
+                value={absenceEndDate}
+                onChangeText={setAbsenceEndDate}
+                placeholder="2026-12-03"
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="none"
+              />
+
+              <Text style={styles.inputLabel}>Notes (Optional)</Text>
+              <TextInput
+                style={styles.input}
+                value={absenceNotes}
+                onChangeText={setAbsenceNotes}
+                placeholder="Enter notes"
+                placeholderTextColor={colors.textSecondary}
+                multiline
+              />
+
+              <Pressable
+                style={[
+                  styles.registerButton,
+                  savingAbsence && styles.disabledButton,
+                ]}
+                onPress={handleSaveAbsence}
+                disabled={savingAbsence}
+              >
+                {savingAbsence ? (
+                  <ActivityIndicator color={colors.white} />
+                ) : (
+                  <Text style={styles.registerButtonText}>
+                    Save {absenceType === 'LEAVE' ? 'Leave' : 'Off'} Period
+                  </Text>
+                )}
+              </Pressable>
+
+              <View style={styles.listHeading}>
+                <Text style={styles.sectionTitle}>Existing Records</Text>
+                <Text style={styles.totalCount}>{officerAbsences.length}</Text>
+              </View>
+
+              {loadingAbsences ? (
+                <ActivityIndicator color={colors.primary} />
+              ) : officerAbsences.length === 0 ? (
+                <Text style={styles.emptyText}>
+                  No leave/off records for this officer.
+                </Text>
+              ) : (
+                officerAbsences.map(absence => (
+                  <View key={absence.id} style={styles.officerCard}>
+                    <View style={styles.officerDetails}>
+                      <Text style={styles.officerName}>
+                        {absence.absence_type === 'LEAVE' ? 'Leave' : 'Off'}
+                      </Text>
+
+                      <Text style={styles.officerRank}>
+                        {formatAbsenceDate(absence.start_date)}
+                        {' – '}
+                        {formatAbsenceDate(absence.end_date)}
+                      </Text>
+
+                      {absence.notes ? (
+                        <Text style={styles.serviceNumber}>
+                          {absence.notes}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <Pressable
+                      style={styles.deactivateButton}
+                      onPress={() => handleDeleteAbsence(absence)}
+                    >
+                      <Text style={styles.deactivateButtonText}>Delete</Text>
+                    </Pressable>
+                  </View>
+                ))
+              )}
+
+              <Pressable
+                style={styles.reactivateButton}
+                onPress={() => {
+                  setSelectedAbsenceOfficer(null);
+                  setOfficerAbsences([]);
+                }}
+              >
+                <Text style={styles.reactivateButtonText}>Close</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           <View style={styles.listHeading}>
             <Text style={styles.sectionTitle}>Officer Records</Text>
@@ -270,10 +558,7 @@ export default function OfficersScreen() {
 
           <View style={styles.tabsContainer}>
             <Pressable
-              style={[
-                styles.tab,
-                selectedTab === 'ACTIVE' && styles.activeTab,
-              ]}
+              style={[styles.tab, selectedTab === 'ACTIVE' && styles.activeTab]}
               onPress={() => setSelectedTab('ACTIVE')}
             >
               <Text
