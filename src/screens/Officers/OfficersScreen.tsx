@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -533,7 +534,13 @@ export default function OfficersScreen() {
         onRequestClose={() => setOfficersModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalContainer}>
+          <View
+            style={[
+              styles.modalContainer,
+              styles.officersModalContainer,
+            ]}
+          >
+            {/* Fixed modal header */}
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Officer Records</Text>
 
@@ -546,6 +553,7 @@ export default function OfficersScreen() {
               {activeOfficers.length + deactivatedOfficers.length} Officers
             </Text>
 
+            {/* Fixed tabs */}
             <View style={styles.tabsContainer}>
               <Pressable
                 style={[
@@ -588,7 +596,14 @@ export default function OfficersScreen() {
                 : 'These officers are retained in the records but unavailable for new allocations.'}
             </Text>
 
-            <ScrollView nestedScrollEnabled>
+            {/* Only the officer records area scrolls */}
+            <ScrollView
+              style={styles.officersList}
+              contentContainerStyle={styles.officersListContent}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+              keyboardShouldPersistTaps="handled"
+            >
               {loading ? (
                 <ActivityIndicator
                   size="large"

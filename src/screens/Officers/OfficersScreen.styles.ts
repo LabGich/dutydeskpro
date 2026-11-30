@@ -1,3 +1,4 @@
+
 import { StyleSheet } from 'react-native';
 import colors from '../../theme/colors';
 
@@ -188,7 +189,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
-    padding: 20,
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 20,
   },
   modalContainer: {
     backgroundColor: colors.surface,
@@ -196,6 +199,22 @@ const styles = StyleSheet.create({
     padding: 20,
     borderWidth: 1,
     borderColor: colors.border,
+    width: '100%',
+    maxHeight: '90%',
+    flexShrink: 1,
+  },
+  officersModalContainer: {
+    height: '90%',
+    maxHeight: '90%',
+    flexShrink: 1,
+  },
+  officersList: {
+    flex: 1,
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  officersListContent: {
+    paddingBottom: 8,
   },
   modalHeader: {
     flexDirection: 'row',

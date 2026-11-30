@@ -83,6 +83,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: colors.textSecondary,
+    marginBottom: 10,
   },
   tabsContainer: {
     flexDirection: 'row',
@@ -164,7 +165,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-
   viewWorkplacesButton: {
     minHeight: 48,
     backgroundColor: colors.primaryLight,
@@ -182,7 +182,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
-    padding: 20,
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 20,
   },
   modalContainer: {
     backgroundColor: colors.surface,
@@ -190,9 +192,22 @@ const styles = StyleSheet.create({
     padding: 20,
     borderWidth: 1,
     borderColor: colors.border,
+    width: '100%',
+    maxHeight: '90%',
+    flexShrink: 1,
   },
   workplacesModalContainer: {
-    maxHeight: '85%',
+    height: '90%',
+    maxHeight: '90%',
+    flexShrink: 1,
+  },
+  workplacesList: {
+    flex: 1,
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  workplacesListContent: {
+    paddingBottom: 8,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -263,7 +278,6 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 12,
   },
-
   emptyState: {
     marginTop: 25,
   },

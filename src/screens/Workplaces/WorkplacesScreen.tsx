@@ -328,6 +328,7 @@ export default function WorkplacesScreen() {
         </Pressable>
       </ScrollView>
 
+      {/* Workplace Records Modal */}
       <Modal
         visible={workplacesModalVisible}
         transparent
@@ -335,9 +336,16 @@ export default function WorkplacesScreen() {
         onRequestClose={() => setWorkplacesModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContainer, styles.workplacesModalContainer]}>
+          <View
+            style={[
+              styles.modalContainer,
+              styles.workplacesModalContainer,
+            ]}
+          >
+            {/* Fixed header */}
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Workplace Records</Text>
+
               <Pressable onPress={() => setWorkplacesModalVisible(false)}>
                 <Text style={styles.modalCloseText}>Close</Text>
               </Pressable>
@@ -347,6 +355,7 @@ export default function WorkplacesScreen() {
               {activeWorkplaces.length + deactivatedWorkplaces.length} Total
             </Text>
 
+            {/* Fixed tabs */}
             <View style={styles.tabsContainer}>
               <Pressable
                 style={[
@@ -389,7 +398,14 @@ export default function WorkplacesScreen() {
                 : 'These workplaces are retained in the records but unavailable for new allocations.'}
             </Text>
 
-            <ScrollView>
+            {/* Independently scrollable records area */}
+            <ScrollView
+              style={styles.workplacesList}
+              contentContainerStyle={styles.workplacesListContent}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+              keyboardShouldPersistTaps="handled"
+            >
               {loading ? (
                 <ActivityIndicator
                   size="large"
@@ -410,6 +426,7 @@ export default function WorkplacesScreen() {
         </View>
       </Modal>
 
+      {/* Edit Workplace Modal */}
       <Modal
         visible={editingWorkplace !== null}
         transparent
@@ -420,6 +437,7 @@ export default function WorkplacesScreen() {
           <View style={styles.modalContainer}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Edit Workplace</Text>
+
               <Pressable onPress={() => setEditingWorkplace(null)}>
                 <Text style={styles.modalCloseText}>Close</Text>
               </Pressable>
@@ -467,7 +485,9 @@ export default function WorkplacesScreen() {
                 {savingEdit ? (
                   <ActivityIndicator color={colors.white} />
                 ) : (
-                  <Text style={styles.modalSaveButtonText}>Save Changes</Text>
+                  <Text style={styles.modalSaveButtonText}>
+                    Save Changes
+                  </Text>
                 )}
               </Pressable>
             </View>
