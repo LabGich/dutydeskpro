@@ -1,4 +1,3 @@
-
 import { StyleSheet } from 'react-native';
 import colors from '../../theme/colors';
 
@@ -68,27 +67,87 @@ const styles = StyleSheet.create({
     height: 85,
     paddingTop: 12,
   },
-  shiftContainer: {
-    flexDirection: 'row',
-    backgroundColor: colors.muted,
-    borderRadius: 9,
-    padding: 4,
-  },
-  shiftButton: {
-    flex: 1,
-    paddingVertical: 12,
-    alignItems: 'center',
-    borderRadius: 7,
-  },
-  selectedShiftButton: {
-    backgroundColor: colors.primary,
-  },
-  shiftText: {
-    fontSize: 14,
-    fontWeight: '600',
+  helperText: {
+    fontSize: 11,
+    lineHeight: 17,
     color: colors.textSecondary,
+    marginTop: 8,
   },
-  selectedShiftText: {
+  sectionDescription: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.textSecondary,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  timeInputRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  timeInputColumn: {
+    flex: 1,
+  },
+  addShiftButton: {
+    minHeight: 46,
+    backgroundColor: colors.primary,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+  },
+  addShiftButtonText: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  shiftList: {
+    marginTop: 16,
+    gap: 9,
+  },
+  shiftCard: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    padding: 12,
+  },
+  selectedShiftCard: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight,
+  },
+  shiftCardDetails: {
+    marginBottom: 10,
+  },
+  shiftCardName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  shiftCardTime: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  shiftCardCount: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  shiftCardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  selectShiftButton: {
+    flex: 1,
+    backgroundColor: colors.primary,
+    paddingVertical: 9,
+    borderRadius: 7,
+    alignItems: 'center',
+  },
+  selectShiftButtonText: {
+    fontSize: 12,
+    fontWeight: '700',
     color: colors.white,
   },
   sectionHeader: {
@@ -151,12 +210,22 @@ const styles = StyleSheet.create({
   officerSection: {
     marginBottom: 25,
   },
-  sectionDescription: {
-    fontSize: 12,
-    lineHeight: 18,
+  currentSelection: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: 9,
+    padding: 12,
+    marginBottom: 9,
+  },
+  currentSelectionLabel: {
+    fontSize: 11,
     color: colors.textSecondary,
-    marginTop: 6,
-    marginBottom: 12,
+    fontWeight: '600',
+  },
+  currentSelectionValue: {
+    fontSize: 14,
+    color: colors.primary,
+    fontWeight: '700',
+    marginTop: 4,
   },
   officerOption: {
     flexDirection: 'row',
@@ -224,6 +293,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: 22,
+  },
+  previewShiftHeader: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: 13,
+    marginTop: 13,
+  },
+  previewShiftName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  previewShiftTime: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
+  selectedShiftText: {
+    color: colors.white,
   },
   previewWorkplace: {
     borderTopWidth: 1,

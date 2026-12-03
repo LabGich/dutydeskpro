@@ -1,4 +1,3 @@
-
 import type { NitroSQLiteConnection } from 'react-native-nitro-sqlite';
 
 export async function runMigrations(db: NitroSQLiteConnection): Promise<void> {
@@ -337,6 +336,121 @@ export async function runMigrations(db: NitroSQLiteConnection): Promise<void> {
       },
       {
         query: 'PRAGMA user_version = 8',
+      },
+    ]);
+  }
+
+  // Migration 9: Support multiple custom shifts per duty roster.
+  if (currentVersion < 9) {
+    await db.executeBatchAsync([
+      {
+        query: `
+          CREATE TABLE IF NOT EXISTS duty_shifts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            roster_id INTEGER NOT NULL,
+            shift_name TEXT NOT NULL,
+            start_time TEXT,
+            end_time TEXT,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (roster_id)
+              REFERENCES duty_rosters(id)
+              ON DELETE CASCADE
+          )
+        `,
+      },
+      {
+        query: `
+          INSERT INTO duty_shifts (
+            roster_id,
+            shift_name,
+            start_time,
+            end_time,
+            sort_order
+          )
+          SELECT
+            id,
+            shift_type,
+            NULL,
+            NULL,
+            0
+          FROM duty_rosters
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM duty_shifts
+            WHERE duty_shifts.roster_id = duty_rosters.id
+          )
+        `,
+      },
+      {
+        query: `
+          ALTER TABLE duty_assignments
+          ADD COLUMN shift_id INTEGER
+          REFERENCES duty_shifts(id)
+          ON DELETE RESTRICT
+        `,
+      },
+      {
+        query: `
+          UPDATE duty_assignments
+          SET shift_id = (
+            SELECT duty_shifts.id
+            FROM duty_shifts
+            WHERE duty_shifts.roster_id = duty_assignments.roster_id
+            ORDER BY duty_shifts.sort_order, duty_shifts.id
+            LIMIT 1
+          )
+          WHERE shift_id IS NULL
+        `,
+      },
+      {
+        query: `
+          CREATE INDEX IF NOT EXISTS idx_duty_shifts_roster
+          ON duty_shifts(roster_id, sort_order)
+        `,
+      },
+      {
+        query: `
+          CREATE INDEX IF NOT EXISTS idx_duty_assignments_shift
+          ON duty_assignments(shift_id)
+        `,
+      },
+      {
+        query: `
+          CREATE TRIGGER IF NOT EXISTS validate_duty_assignment_shift_insert
+          BEFORE INSERT ON duty_assignments
+          FOR EACH ROW
+          WHEN NEW.shift_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1
+              FROM duty_shifts
+              WHERE id = NEW.shift_id
+                AND roster_id = NEW.roster_id
+            )
+          BEGIN
+            SELECT RAISE(ABORT, 'INVALID_DUTY_SHIFT');
+          END
+        `,
+      },
+      {
+        query: `
+          CREATE TRIGGER IF NOT EXISTS validate_duty_assignment_shift_update
+          BEFORE UPDATE OF roster_id, shift_id ON duty_assignments
+          FOR EACH ROW
+          WHEN NEW.shift_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1
+              FROM duty_shifts
+              WHERE id = NEW.shift_id
+                AND roster_id = NEW.roster_id
+            )
+          BEGIN
+            SELECT RAISE(ABORT, 'INVALID_DUTY_SHIFT');
+          END
+        `,
+      },
+      {
+        query: 'PRAGMA user_version = 9',
       },
     ]);
   }

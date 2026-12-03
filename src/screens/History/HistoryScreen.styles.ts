@@ -599,6 +599,22 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     letterSpacing: 2,
   },
+
+  exportShiftGroup: {
+    fontSize: 27,
+    fontWeight: '900',
+    color: colors.primary,
+    marginBottom: 8,
+    letterSpacing: 1,
+  },
+
+  exportShiftTime: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: colors.textSecondary,
+    marginBottom: 12,
+  },
+
 });
 
 export default styles;

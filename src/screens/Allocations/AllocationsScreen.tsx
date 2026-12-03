@@ -1,3 +1,4 @@
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
@@ -12,7 +13,6 @@ import {
 } from 'react-native';
 
 import { getAvailableOfficers } from '../../database/repositories/officerRepository';
-
 import { getAllWorkplaces } from '../../database/repositories/workplaceRepository';
 
 import {
@@ -23,7 +23,7 @@ import {
 
 import type {
   Officer,
-  DutyShift,
+  DutyShiftInput,
   DutyAssignmentInput,
 } from '../../database/types';
 
@@ -31,6 +31,8 @@ import type { Workplace } from '../../database/repositories/workplaceRepository'
 
 import colors from '../../theme/colors';
 import styles from './AllocationsScreen.styles';
+
+type DraftShift = DutyShiftInput;
 
 function getTodayDate(): string {
   const today = new Date();
@@ -42,12 +44,38 @@ function getTodayDate(): string {
   return `${year}-${month}-${day}`;
 }
 
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const parsed = new Date(`${value}T00:00:00Z`);
+
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
+function isValidTime(value: string): boolean {
+  return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
 export default function AllocationsScreen() {
   const [officers, setOfficers] = useState<Officer[]>([]);
   const [workplaces, setWorkplaces] = useState<Workplace[]>([]);
 
   const [dutyDate, setDutyDate] = useState(getTodayDate());
-  const [shiftType, setShiftType] = useState<DutyShift>('DAY');
+  const [dateInput, setDateInput] = useState(getTodayDate());
+
+  const [shifts, setShifts] = useState<DraftShift[]>([]);
+  const [shiftName, setShiftName] = useState('');
+  const [shiftStart, setShiftStart] = useState('');
+  const [shiftEnd, setShiftEnd] = useState('');
+  const [selectedShiftIndex, setSelectedShiftIndex] = useState<number | null>(
+    null,
+  );
+
   const [mainPlace, setMainPlace] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -69,10 +97,23 @@ export default function AllocationsScreen() {
     Record<number, number>
   >({});
 
+  const hasDraft = shifts.length > 0 || assignments.length > 0;
+
+  const resetDraft = () => {
+    setShifts([]);
+    setAssignments([]);
+    setSelectedShiftIndex(null);
+    setShiftName('');
+    setShiftStart('');
+    setShiftEnd('');
+    setMainPlace('');
+    setNotes('');
+  };
+
   const loadData = useCallback(async () => {
     try {
       const [activeOfficers, activeWorkplaces] = await Promise.all([
-        /^\d{4}-\d{2}-\d{2}$/.test(dutyDate)
+        isValidDate(dutyDate)
           ? getAvailableOfficers(dutyDate)
           : Promise.resolve([]),
         getAllWorkplaces(),
@@ -88,7 +129,6 @@ export default function AllocationsScreen() {
       );
     } catch (error) {
       console.error('Unable to load allocation data:', error);
-
       Alert.alert('Unable to load data', 'Please try again.');
     } finally {
       setLoading(false);
@@ -104,7 +144,7 @@ export default function AllocationsScreen() {
       let active = true;
 
       const loadDailyAllocationInfo = async () => {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate)) {
+        if (!isValidDate(dutyDate)) {
           setOfficersAlreadyAssigned([]);
           setSavedWorkplaceCounts({});
           return;
@@ -137,13 +177,61 @@ export default function AllocationsScreen() {
     }, [dutyDate]),
   );
 
+  const handleDateChange = (value: string) => {
+    setDateInput(value);
+  };
+
+  const handleDateEndEditing = () => {
+    const newDate = dateInput.trim();
+
+    if (!isValidDate(newDate)) {
+      Alert.alert(
+        'Invalid date',
+        'Please enter a valid date using YYYY-MM-DD format.',
+      );
+      setDateInput(dutyDate);
+      return;
+    }
+
+    if (newDate === dutyDate) {
+      return;
+    }
+
+    const applyDate = () => {
+      resetDraft();
+      setDutyDate(newDate);
+      setDateInput(newDate);
+    };
+
+    if (hasDraft) {
+      Alert.alert(
+        'Change duty date?',
+        'Changing the date will discard the shifts and assignments currently being prepared.',
+        [
+          {
+            text: 'Keep current date',
+            style: 'cancel',
+            onPress: () => setDateInput(dutyDate),
+          },
+          {
+            text: 'Change date',
+            style: 'destructive',
+            onPress: applyDate,
+          },
+        ],
+      );
+    } else {
+      applyDate();
+    }
+  };
+
   const handleRefresh = async () => {
     setRefreshing(true);
 
     try {
       await loadData();
 
-      if (/^\d{4}-\d{2}-\d{2}$/.test(dutyDate)) {
+      if (isValidDate(dutyDate)) {
         const [officerIds, workplaceCounts] = await Promise.all([
           getOfficerIdsAssignedOnDate(dutyDate),
           getWorkplaceAssignmentCounts(dutyDate),
@@ -168,7 +256,125 @@ export default function AllocationsScreen() {
     item => item.id === selectedWorkplaceId,
   );
 
+  const selectedShift =
+    selectedShiftIndex !== null ? shifts[selectedShiftIndex] : undefined;
+
+  const handleAddShift = () => {
+    const name = shiftName.trim();
+    const start = shiftStart.trim();
+    const end = shiftEnd.trim();
+
+    if (!name) {
+      Alert.alert('Missing shift name', 'Please enter a shift name.');
+      return;
+    }
+
+    if (!isValidTime(start) || !isValidTime(end)) {
+      Alert.alert(
+        'Invalid shift time',
+        'Enter both times using 24-hour HH:mm format, for example 06:00.',
+      );
+      return;
+    }
+
+    if (start === end) {
+      Alert.alert(
+        'Invalid shift duration',
+        'The start and end times cannot be the same.',
+      );
+      return;
+    }
+
+    if (
+      shifts.some(
+        shift => shift.shift_name.toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      Alert.alert(
+        'Duplicate shift',
+        'A shift with this name already exists in this roster.',
+      );
+      return;
+    }
+
+    const newIndex = shifts.length;
+
+    setShifts(current => [
+      ...current,
+      {
+        shift_name: name,
+        start_time: start,
+        end_time: end,
+      },
+    ]);
+
+    setSelectedShiftIndex(newIndex);
+    setShiftName('');
+    setShiftStart('');
+    setShiftEnd('');
+  };
+
+  const handleRemoveShift = (index: number) => {
+    const shift = shifts[index];
+
+    const affectedAssignments = assignments.filter(
+      assignment => assignment.shift_index === index,
+    );
+
+    const confirmRemoval = () => {
+      setAssignments(current =>
+        current
+          .filter(assignment => assignment.shift_index !== index)
+          .map(assignment => ({
+            ...assignment,
+            shift_index:
+              assignment.shift_index > index
+                ? assignment.shift_index - 1
+                : assignment.shift_index,
+          })),
+      );
+
+      setShifts(current => current.filter((_, itemIndex) => itemIndex !== index));
+
+      setSelectedShiftIndex(current => {
+        if (current === null) {
+          return null;
+        }
+
+        if (current === index) {
+          return shifts.length > 1
+            ? Math.min(index, shifts.length - 2)
+            : null;
+        }
+
+        return current > index ? current - 1 : current;
+      });
+    };
+
+    if (affectedAssignments.length > 0) {
+      Alert.alert(
+        'Remove shift?',
+        `Removing ${shift.shift_name} will also remove its ${affectedAssignments.length} officer assignment(s). Continue?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Remove shift',
+            style: 'destructive',
+            onPress: confirmRemoval,
+          },
+        ],
+      );
+    } else {
+      confirmRemoval();
+    }
+  };
+
   const toggleOfficer = (officerId: number) => {
+    if (selectedShiftIndex === null || !selectedShift) {
+      Alert.alert('Select a shift', 'Please select a shift before assigning officers.');
+      return;
+    }
+
     if (!selectedWorkplaceId) {
       Alert.alert(
         'Select a workplace',
@@ -181,16 +387,16 @@ export default function AllocationsScreen() {
       item => item.officer_id === officerId,
     );
 
-    // An officer already assigned cannot be added again.
     if (existingAssignment) {
       const officer = officers.find(item => item.id === officerId);
 
-      if (existingAssignment.workplace_id === selectedWorkplaceId) {
+      if (
+        existingAssignment.shift_index === selectedShiftIndex &&
+        existingAssignment.workplace_id === selectedWorkplaceId
+      ) {
         Alert.alert(
           'Already assigned',
-          `${
-            officer?.full_name ?? 'This officer'
-          } is already assigned to this workplace.`,
+          `${officer?.full_name ?? 'This officer'} is already assigned to this workplace and shift.`,
         );
         return;
       }
@@ -199,22 +405,32 @@ export default function AllocationsScreen() {
         item => item.id === existingAssignment.workplace_id,
       );
 
+      const previousShift = shifts[existingAssignment.shift_index];
+
       Alert.alert(
         'Officer already assigned',
         `${officer?.full_name ?? 'This officer'} is already assigned to ${
           previousWorkplace?.name ?? 'another workplace'
-        }. Remove that assignment first before selecting another workplace.`,
+        } during ${previousShift?.shift_name ?? 'another shift'}. Each officer can only be assigned once per date.`,
       );
 
       return;
     }
 
-    // Add the new officer without changing existing assignments.
+    if (officersAlreadyAssigned.includes(officerId)) {
+      Alert.alert(
+        'Already assigned today',
+        'This officer already has an assignment on this date.',
+      );
+      return;
+    }
+
     setAssignments(current => [
       ...current,
       {
         officer_id: officerId,
         workplace_id: selectedWorkplaceId,
+        shift_index: selectedShiftIndex,
       },
     ]);
   };
@@ -225,9 +441,14 @@ export default function AllocationsScreen() {
     );
   };
 
-  const handleSaveRoster = async () => {
-    if (!dutyDate.trim()) {
-      Alert.alert('Missing information', 'Please enter the duty date.');
+  const handleSaveRoster = () => {
+    if (!isValidDate(dutyDate)) {
+      Alert.alert('Invalid date', 'Please enter a valid duty date.');
+      return;
+    }
+
+    if (shifts.length === 0) {
+      Alert.alert('No shifts created', 'Please add at least one duty shift.');
       return;
     }
 
@@ -239,19 +460,16 @@ export default function AllocationsScreen() {
     if (assignments.length === 0) {
       Alert.alert(
         'No officers assigned',
-        'Please assign at least one officer to a workplace.',
+        'Please assign at least one officer to a workplace and shift.',
       );
       return;
     }
 
     Alert.alert(
       'Save duty roster',
-      `Save the ${shiftType} duty roster for ${dutyDate} with ${assignments.length} officer(s)?`,
+      `Save the duty roster for ${dutyDate} containing ${shifts.length} shift(s) and ${assignments.length} officer assignment(s)?`,
       [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
+        { text: 'Cancel', style: 'cancel' },
         {
           text: 'Save roster',
           onPress: async () => {
@@ -260,14 +478,13 @@ export default function AllocationsScreen() {
             try {
               const rosterId = await createDutyRoster({
                 duty_date: dutyDate,
-                shift_type: shiftType,
                 main_place: mainPlace,
                 notes,
+                shifts,
                 assignments,
               });
 
-              setAssignments([]);
-              setNotes('');
+              resetDraft();
 
               const [updatedAssignedOfficers, updatedWorkplaceCounts] =
                 await Promise.all([
@@ -328,65 +545,150 @@ export default function AllocationsScreen() {
       <Text style={styles.heading}>Duty Allocations</Text>
 
       <Text style={styles.subtitle}>
-        Create a duty roster and assign officers to their respective workplaces.
+        Create a daily roster, define its shifts and assign available officers
+        to their respective workplaces.
       </Text>
 
       <View style={styles.formCard}>
-        <Text style={styles.sectionTitle}>Duty Information</Text>
+        <Text style={styles.sectionTitle}>1. Duty Date</Text>
 
         <Text style={styles.inputLabel}>Duty Date *</Text>
 
         <TextInput
           style={styles.input}
-          value={dutyDate}
-          onChangeText={value => {
-            setDutyDate(value);
-            if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-              setAssignments([]);
-            }
-          }}
+          value={dateInput}
+          onChangeText={handleDateChange}
+          onEndEditing={handleDateEndEditing}
           placeholder="YYYY-MM-DD"
           placeholderTextColor={colors.textSecondary}
           keyboardType="numbers-and-punctuation"
         />
 
-        <Text style={styles.inputLabel}>Duty Shift *</Text>
+        <Text style={styles.helperText}>
+          Select the date first. Shifts created below will belong to this date.
+        </Text>
+      </View>
 
-        <View style={styles.shiftContainer}>
-          <Pressable
-            style={[
-              styles.shiftButton,
-              shiftType === 'DAY' && styles.selectedShiftButton,
-            ]}
-            onPress={() => setShiftType('DAY')}
-          >
-            <Text
-              style={[
-                styles.shiftText,
-                shiftType === 'DAY' && styles.selectedShiftText,
-              ]}
-            >
-              Day Duty
-            </Text>
-          </Pressable>
+      <View style={styles.formCard}>
+        <Text style={styles.sectionTitle}>2. Create Duty Shifts</Text>
 
-          <Pressable
-            style={[
-              styles.shiftButton,
-              shiftType === 'NIGHT' && styles.selectedShiftButton,
-            ]}
-            onPress={() => setShiftType('NIGHT')}
-          >
-            <Text
-              style={[
-                styles.shiftText,
-                shiftType === 'NIGHT' && styles.selectedShiftText,
-              ]}
-            >
-              Night Duty
-            </Text>
-          </Pressable>
+        <Text style={styles.sectionDescription}>
+          Add all shifts required for this date. Overnight shifts are supported.
+        </Text>
+
+        <Text style={styles.inputLabel}>Shift Name *</Text>
+
+        <TextInput
+          style={styles.input}
+          value={shiftName}
+          onChangeText={setShiftName}
+          placeholder="e.g. Morning Shift"
+          placeholderTextColor={colors.textSecondary}
+        />
+
+        <View style={styles.timeInputRow}>
+          <View style={styles.timeInputColumn}>
+            <Text style={styles.inputLabel}>Start Time *</Text>
+            <TextInput
+              style={styles.input}
+              value={shiftStart}
+              onChangeText={setShiftStart}
+              placeholder="06:00"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="numbers-and-punctuation"
+              maxLength={5}
+            />
+          </View>
+
+          <View style={styles.timeInputColumn}>
+            <Text style={styles.inputLabel}>End Time *</Text>
+            <TextInput
+              style={styles.input}
+              value={shiftEnd}
+              onChangeText={setShiftEnd}
+              placeholder="14:00"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="numbers-and-punctuation"
+              maxLength={5}
+            />
+          </View>
         </View>
+
+        <Text style={styles.helperText}>
+          Use 24-hour time. For example, 18:00 to 06:00 represents an overnight
+          shift ending the following morning.
+        </Text>
+
+        <Pressable style={styles.addShiftButton} onPress={handleAddShift}>
+          <Text style={styles.addShiftButtonText}>+ Add Shift</Text>
+        </Pressable>
+
+        <View style={styles.shiftList}>
+          {shifts.length === 0 ? (
+            <Text style={styles.emptyText}>
+              No shifts created yet. Add the first shift above.
+            </Text>
+          ) : (
+            shifts.map((shift, index) => {
+              const selected = selectedShiftIndex === index;
+              const count = assignments.filter(
+                item => item.shift_index === index,
+              ).length;
+
+              return (
+                <View
+                  key={`${shift.shift_name}-${index}`}
+                  style={[
+                    styles.shiftCard,
+                    selected && styles.selectedShiftCard,
+                  ]}
+                >
+                  <Pressable
+                    style={styles.shiftCardDetails}
+                    onPress={() => setSelectedShiftIndex(index)}
+                  >
+                    <Text
+                      style={[
+                        styles.shiftCardName,
+                        selected && styles.selectedShiftText,
+                      ]}
+                    >
+                      {shift.shift_name}
+                    </Text>
+                    <Text style={styles.shiftCardTime}>
+                      {shift.start_time} – {shift.end_time}
+                    </Text>
+                    <Text style={styles.shiftCardCount}>
+                      {count} officer(s) assigned
+                    </Text>
+                  </Pressable>
+
+                  <View style={styles.shiftCardActions}>
+                    <Pressable
+                      style={styles.selectShiftButton}
+                      onPress={() => setSelectedShiftIndex(index)}
+                    >
+                      <Text style={styles.selectShiftButtonText}>
+                        {selected ? 'Selected' : 'Select'}
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      style={styles.removeButton}
+                      onPress={() => handleRemoveShift(index)}
+                    >
+                      <Text style={styles.removeButtonText}>Remove</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            })
+          )}
+        </View>
+      </View>
+
+      <View style={styles.formCard}>
+        <Text style={styles.sectionTitle}>3. Duty Information</Text>
 
         <Text style={styles.inputLabel}>Main Place *</Text>
 
@@ -412,7 +714,7 @@ export default function AllocationsScreen() {
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Select Workplace</Text>
+        <Text style={styles.sectionTitle}>4. Select Workplace</Text>
         <Text style={styles.countText}>{workplaces.length} Available</Text>
       </View>
 
@@ -426,7 +728,6 @@ export default function AllocationsScreen() {
             const selected = workplace.id === selectedWorkplaceId;
             const savedCount = savedWorkplaceCounts[workplace.id] ?? 0;
             const draftCount = getAssignmentCount(workplace.id);
-            const count = savedCount + draftCount;
 
             return (
               <Pressable
@@ -461,7 +762,7 @@ export default function AllocationsScreen() {
                       selected && styles.selectedWorkplaceText,
                     ]}
                   >
-                    {count} assigned
+                    {savedCount + draftCount} assigned
                   </Text>
                 </View>
               </Pressable>
@@ -471,32 +772,52 @@ export default function AllocationsScreen() {
       )}
 
       <View style={styles.officerSection}>
-        <Text style={styles.sectionTitle}>
-          {selectedWorkplace
-            ? `Assign Officers — ${selectedWorkplace.name}`
-            : 'Assign Officers'}
-        </Text>
+        <Text style={styles.sectionTitle}>5. Assign Officers</Text>
 
         <Text style={styles.sectionDescription}>
-          Select officers to assign to the selected workplace. Multiple officers
-          can share one workplace.
+          Select a shift and workplace before assigning officers. An officer
+          can only appear once across the entire daily roster.
         </Text>
+
+        {selectedShift ? (
+          <View style={styles.currentSelection}>
+            <Text style={styles.currentSelectionLabel}>Selected Shift</Text>
+            <Text style={styles.currentSelectionValue}>
+              {selectedShift.shift_name} ({selectedShift.start_time} –{' '}
+              {selectedShift.end_time})
+            </Text>
+          </View>
+        ) : (
+          <Text style={styles.emptyText}>
+            Select a shift above before assigning officers.
+          </Text>
+        )}
+
+        {selectedWorkplace ? (
+          <View style={styles.currentSelection}>
+            <Text style={styles.currentSelectionLabel}>Selected Workplace</Text>
+            <Text style={styles.currentSelectionValue}>
+              {selectedWorkplace.name}
+            </Text>
+          </View>
+        ) : null}
 
         {officers.length === 0 ? (
           <Text style={styles.emptyText}>
-            No active officers available. Register officers first.
+            No available officers found. Register or mark officers Available
+            first.
           </Text>
-        ) : !selectedWorkplace ? (
-          <Text style={styles.emptyText}>
-            Register and select a workplace first.
-          </Text>
+        ) : selectedShiftIndex === null ? null : !selectedWorkplace ? (
+          <Text style={styles.emptyText}>Select a workplace first.</Text>
         ) : (
           officers.map(officer => {
             const assignment = assignments.find(
               item => item.officer_id === officer.id,
             );
 
-            const isSelected = assignment?.workplace_id === selectedWorkplaceId;
+            const isSelected =
+              assignment?.shift_index === selectedShiftIndex &&
+              assignment?.workplace_id === selectedWorkplaceId;
 
             const assignedElsewhere = Boolean(assignment) && !isSelected;
 
@@ -508,6 +829,10 @@ export default function AllocationsScreen() {
 
             const otherWorkplace = assignedElsewhere
               ? workplaces.find(item => item.id === assignment?.workplace_id)
+              : null;
+
+            const otherShift = assignedElsewhere
+              ? shifts[assignment!.shift_index]
               : null;
 
             return (
@@ -523,14 +848,14 @@ export default function AllocationsScreen() {
               >
                 <View style={styles.officerOptionDetails}>
                   <Text style={styles.officerOptionName}>
+                    FN: {officer.force_number} {officer.rank}{' '}
                     {officer.full_name}
                   </Text>
 
-                  <Text style={styles.officerOptionRank}>{officer.rank}</Text>
-
                   {assignedElsewhere ? (
                     <Text style={styles.assignedElsewhereText}>
-                      Assigned to {otherWorkplace?.name ?? 'another workplace'}
+                      Assigned to {otherWorkplace?.name ?? 'another workplace'}{' '}
+                      — {otherShift?.shift_name ?? 'another shift'}
                     </Text>
                   ) : alreadyAssignedToday ? (
                     <Text style={styles.assignedElsewhereText}>
@@ -538,7 +863,7 @@ export default function AllocationsScreen() {
                     </Text>
                   ) : isSelected ? (
                     <Text style={styles.assignedElsewhereText}>
-                      Already added to this workplace
+                      Already added to this shift and workplace
                     </Text>
                   ) : null}
                 </View>
@@ -555,7 +880,7 @@ export default function AllocationsScreen() {
                       isSelected && styles.selectedIndicatorText,
                     ]}
                   >
-                    {isSelected ? '✓' : assignedElsewhere ? '—' : '+'}
+                    {isSelected ? '✓' : officerUnavailable ? '—' : '+'}
                   </Text>
                 </View>
               </Pressable>
@@ -566,73 +891,111 @@ export default function AllocationsScreen() {
 
       <View style={styles.previewCard}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Roster Preview</Text>
-          <Text style={styles.countText}>{assignments.length} Officers</Text>
+          <Text style={styles.sectionTitle}>6. Roster Preview</Text>
+          <Text style={styles.countText}>
+            {assignments.length} Officers
+          </Text>
         </View>
 
         {assignments.length === 0 ? (
           <Text style={styles.emptyText}>
-            Assigned officers will appear here.
+            Assigned officers will appear here, grouped by shift and workplace.
           </Text>
         ) : (
-          workplaces
-            .filter(workplace =>
-              assignments.some(item => item.workplace_id === workplace.id),
-            )
-            .map(workplace => (
-              <View key={workplace.id} style={styles.previewWorkplace}>
-                <Text style={styles.previewWorkplaceName}>
-                  {workplace.name}
-                </Text>
+          shifts.map((shift, shiftIndex) => {
+            const shiftAssignments = assignments.filter(
+              item => item.shift_index === shiftIndex,
+            );
 
-                {assignments
-                  .filter(item => item.workplace_id === workplace.id)
-                  .map(assignment => {
-                    const officer = officers.find(
-                      item => item.id === assignment.officer_id,
-                    );
+            if (shiftAssignments.length === 0) {
+              return null;
+            }
 
-                    if (!officer) {
-                      return null;
-                    }
+            return (
+              <View key={`${shift.shift_name}-${shiftIndex}`}>
+                <View style={styles.previewShiftHeader}>
+                  <Text style={styles.previewShiftName}>
+                    {shift.shift_name}
+                  </Text>
+                  <Text style={styles.previewShiftTime}>
+                    {shift.start_time} – {shift.end_time}
+                  </Text>
+                </View>
 
-                    return (
-                      <View key={officer.id} style={styles.previewOfficer}>
-                        <View style={styles.previewOfficerDetails}>
-                          <Text style={styles.previewOfficerName}>
-                            {officer.full_name}
-                          </Text>
-                          <Text style={styles.previewOfficerRank}>
-                            {officer.rank}
-                          </Text>
-                        </View>
+                {workplaces
+                  .filter(workplace =>
+                    shiftAssignments.some(
+                      item => item.workplace_id === workplace.id,
+                    ),
+                  )
+                  .map(workplace => (
+                    <View
+                      key={workplace.id}
+                      style={styles.previewWorkplace}
+                    >
+                      <Text style={styles.previewWorkplaceName}>
+                        {workplace.name}
+                      </Text>
 
-                        <Pressable
-                          onPress={() => removeAssignment(officer.id)}
-                          style={styles.removeButton}
-                        >
-                          <Text style={styles.removeButtonText}>Remove</Text>
-                        </Pressable>
-                      </View>
-                    );
-                  })}
+                      {shiftAssignments
+                        .filter(
+                          item => item.workplace_id === workplace.id,
+                        )
+                        .map(assignment => {
+                          const officer = officers.find(
+                            item => item.id === assignment.officer_id,
+                          );
+
+                          if (!officer) {
+                            return null;
+                          }
+
+                          return (
+                            <View
+                              key={officer.id}
+                              style={styles.previewOfficer}
+                            >
+                              <View style={styles.previewOfficerDetails}>
+                                <Text style={styles.previewOfficerName}>
+                                  FN: {officer.force_number} {officer.rank}{' '}
+                                  {officer.full_name}
+                                </Text>
+                              </View>
+
+                              <Pressable
+                                onPress={() => removeAssignment(officer.id)}
+                                style={styles.removeButton}
+                              >
+                                <Text style={styles.removeButtonText}>
+                                  Remove
+                                </Text>
+                              </Pressable>
+                            </View>
+                          );
+                        })}
+                    </View>
+                  ))}
               </View>
-            ))
+            );
+          })
         )}
       </View>
 
       <Pressable
         style={[
           styles.saveButton,
-          (saving || assignments.length === 0) && styles.disabledButton,
+          (saving ||
+            assignments.length === 0 ||
+            shifts.length === 0) &&
+            styles.disabledButton,
         ]}
         onPress={handleSaveRoster}
-        disabled={saving || assignments.length === 0}
+        disabled={saving || assignments.length === 0 || shifts.length === 0}
       >
         {saving ? (
           <ActivityIndicator color={colors.white} />
         ) : (
-          <Text style={styles.saveButtonText}>Save Duty Roster</Text>
+          <Text style={styles.saveButtonText}>Save Daily Duty Roster</Text>
         )}
       </Pressable>
     </ScrollView>

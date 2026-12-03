@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, useRef } from 'react';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ViewShot from 'react-native-view-shot';
 import { saveRosterImage } from '../../services/storageService';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -20,15 +21,17 @@ import {
   deleteDutyRoster,
   getAllDutyRosters,
   getDutyRosterAssignments,
+  getDutyRosterShifts,
   getOfficerIdsAssignedOnDate,
   updateDutyRoster,
 } from '../../database/repositories/dutyAllocationRepository';
 
 import {
-  getAllOfficers,
+  getEveryOfficer,
   getAvailableOfficers,
   getAdministrator,
 } from '../../database/repositories/officerRepository';
+
 import { getAllWorkplaces } from '../../database/repositories/workplaceRepository';
 
 import type {
@@ -36,7 +39,8 @@ import type {
   DutyRoster,
   DutyRosterAssignment,
   DutyAssignmentInput,
-  DutyShift,
+  DutyShiftInput,
+  DutyShiftRecord,
   Officer,
 } from '../../database/types';
 
@@ -55,15 +59,31 @@ function formatDutyDate(date: string): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+function formatShiftTime(shift: {
+  start_time: string | null;
+  end_time: string | null;
+}): string {
+  if (!shift.start_time || !shift.end_time) {
+    return 'Times not recorded';
+  }
+
+  return `${shift.start_time} - ${shift.end_time}`;
+}
+
 export default function HistoryScreen() {
   const navigation =
     useNavigation<BottomTabNavigationProp<RootTabParamList, 'History'>>();
 
   const route = useRoute<RouteProp<RootTabParamList, 'History'>>();
+
   const [rosters, setRosters] = useState<DutyRoster[]>([]);
 
   const [assignmentsByRoster, setAssignmentsByRoster] = useState<
     Record<number, DutyRosterAssignment[]>
+  >({});
+
+  const [shiftsByRoster, setShiftsByRoster] = useState<
+    Record<number, DutyShiftRecord[]>
   >({});
 
   const [expandedRosterId, setExpandedRosterId] = useState<number | null>(null);
@@ -77,9 +97,15 @@ export default function HistoryScreen() {
   const [saving, setSaving] = useState(false);
 
   const [editDate, setEditDate] = useState('');
-  const [editShift, setEditShift] = useState<DutyShift>('DAY');
   const [editMainPlace, setEditMainPlace] = useState('');
   const [editNotes, setEditNotes] = useState('');
+
+  const [editShifts, setEditShifts] = useState<DutyShiftInput[]>([]);
+  const [selectedShiftIndex, setSelectedShiftIndex] = useState(0);
+
+  const [newShiftName, setNewShiftName] = useState('');
+  const [newShiftStart, setNewShiftStart] = useState('');
+  const [newShiftEnd, setNewShiftEnd] = useState('');
 
   const [officers, setOfficers] = useState<Officer[]>([]);
   const [workplaces, setWorkplaces] = useState<Workplace[]>([]);
@@ -88,15 +114,15 @@ export default function HistoryScreen() {
     null,
   );
 
-  const [editAssignments, setEditAssignments] = useState<DutyAssignmentInput[]>(
-    [],
-  );
+  const [editAssignments, setEditAssignments] = useState<
+    DutyAssignmentInput[]
+  >([]);
 
   const [unavailableOfficerIds, setUnavailableOfficerIds] = useState<number[]>(
     [],
   );
 
-  const [absentOfficerIds, setAbsentOfficerIds] = useState<number[]>([]);
+  const [offDutyOfficerIds, setOffDutyOfficerIds] = useState<number[]>([]);
 
   const [exportingRosterId, setExportingRosterId] = useState<number | null>(
     null,
@@ -107,6 +133,8 @@ export default function HistoryScreen() {
   const [exportAssignments, setExportAssignments] = useState<
     DutyRosterAssignment[]
   >([]);
+
+  const [exportShifts, setExportShifts] = useState<DutyShiftRecord[]>([]);
 
   const [exportAdministrator, setExportAdministrator] = useState<{
     full_name: string;
@@ -123,7 +151,6 @@ export default function HistoryScreen() {
       setRosters(savedRosters);
     } catch (error) {
       console.error('Unable to load duty history:', error);
-
       Alert.alert('Unable to load history', 'Please try again.');
     } finally {
       setLoading(false);
@@ -150,21 +177,32 @@ export default function HistoryScreen() {
     setExpandedRosterId(rosterId);
     setEditingRosterId(null);
 
-    if (assignmentsByRoster[rosterId]) {
+    if (
+      assignmentsByRoster[rosterId] &&
+      shiftsByRoster[rosterId]
+    ) {
       return;
     }
 
     setLoadingRosterId(rosterId);
 
     try {
-      const assignments = await getDutyRosterAssignments(rosterId);
+      const [assignments, shifts] = await Promise.all([
+        getDutyRosterAssignments(rosterId),
+        getDutyRosterShifts(rosterId),
+      ]);
 
       setAssignmentsByRoster(current => ({
         ...current,
         [rosterId]: assignments,
       }));
+
+      setShiftsByRoster(current => ({
+        ...current,
+        [rosterId]: shifts,
+      }));
     } catch (error) {
-      console.error('Unable to load roster assignments:', error);
+      console.error('Unable to load roster details:', error);
 
       setExpandedRosterId(null);
 
@@ -197,36 +235,46 @@ export default function HistoryScreen() {
       );
     }
 
-    // Clear the parameter so ordinary visits to History
-    // do not repeatedly reopen the previously selected roster.
     navigation.setParams({ rosterId: undefined });
   }, [route.params?.rosterId, rosters, loading]);
 
-  const refreshUnavailableOfficers = async (date: string, rosterId: number) => {
+  const refreshUnavailableOfficers = async (
+    date: string,
+    rosterId: number,
+  ) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       setUnavailableOfficerIds([]);
-      setAbsentOfficerIds([]);
+      setOffDutyOfficerIds([]);
       return;
     }
 
     try {
-      const [assignedIds, activeOfficers, availableOfficers] =
-        await Promise.all([
+      const [assignedIds, everyOfficer, availableOfficers] = await Promise.all(
+        [
           getOfficerIdsAssignedOnDate(date, rosterId),
-          getAllOfficers(),
+          getEveryOfficer(),
           getAvailableOfficers(date),
-        ]);
+        ],
+      );
 
       const availableIds = new Set(
         availableOfficers.map(officer => officer.id),
       );
 
-      const absentIds = activeOfficers
-        .filter(officer => !availableIds.has(officer.id))
+      const offDutyIds = everyOfficer
+        .filter(officer => officer.is_active !== 1)
         .map(officer => officer.id);
 
       setUnavailableOfficerIds(assignedIds);
-      setAbsentOfficerIds(absentIds);
+      setOffDutyOfficerIds(offDutyIds);
+
+      setOfficers(everyOfficer);
+
+      // Keep the available list up to date without removing officers
+      // already included in the historical roster being edited.
+      if (everyOfficer.length === 0 && availableIds.size > 0) {
+        setOfficers(availableOfficers);
+      }
     } catch (error) {
       console.error('Unable to check officer availability:', error);
 
@@ -239,27 +287,46 @@ export default function HistoryScreen() {
 
   const handleEditRoster = async (roster: DutyRoster) => {
     try {
-      const [activeOfficers, activeWorkplaces, assignments] = await Promise.all(
-        [
-          getAllOfficers(),
+      const [allOfficers, activeWorkplaces, assignments, shifts] =
+        await Promise.all([
+          getEveryOfficer(),
           getAllWorkplaces(),
           getDutyRosterAssignments(roster.id),
-        ],
-      );
+          getDutyRosterShifts(roster.id),
+        ]);
 
-      setOfficers(activeOfficers);
+      setOfficers(allOfficers);
       setWorkplaces(activeWorkplaces);
 
       setEditDate(roster.duty_date);
-      setEditShift(roster.shift_type);
       setEditMainPlace(roster.main_place);
       setEditNotes(roster.notes ?? '');
 
+      const editableShifts: DutyShiftInput[] = shifts.map(shift => ({
+        shift_name: shift.shift_name,
+        start_time: shift.start_time ?? '',
+        end_time: shift.end_time ?? '',
+      }));
+
+      setEditShifts(editableShifts);
+      setSelectedShiftIndex(0);
+
+      setNewShiftName('');
+      setNewShiftStart('');
+      setNewShiftEnd('');
+
       setEditAssignments(
-        assignments.map(assignment => ({
-          officer_id: assignment.officer_id,
-          workplace_id: assignment.workplace_id,
-        })),
+        assignments.map(assignment => {
+          const shiftIndex = shifts.findIndex(
+            shift => shift.id === assignment.shift_id,
+          );
+
+          return {
+            officer_id: assignment.officer_id,
+            workplace_id: assignment.workplace_id,
+            shift_index: Math.max(0, shiftIndex),
+          };
+        }),
       );
 
       setSelectedWorkplaceId(activeWorkplaces[0]?.id ?? null);
@@ -267,6 +334,11 @@ export default function HistoryScreen() {
       setAssignmentsByRoster(current => ({
         ...current,
         [roster.id]: assignments,
+      }));
+
+      setShiftsByRoster(current => ({
+        ...current,
+        [roster.id]: shifts,
       }));
 
       setEditingRosterId(roster.id);
@@ -290,9 +362,124 @@ export default function HistoryScreen() {
     }
   };
 
+  const handleAddShift = () => {
+    const shiftName = newShiftName.trim();
+    const startTime = newShiftStart.trim();
+    const endTime = newShiftEnd.trim();
+
+    if (!shiftName || !startTime || !endTime) {
+      Alert.alert(
+        'Incomplete shift',
+        'Enter the shift name, start time and end time.',
+      );
+      return;
+    }
+
+    const validTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+    if (!validTimePattern.test(startTime) || !validTimePattern.test(endTime)) {
+      Alert.alert(
+        'Invalid time',
+        'Enter start and end times using HH:mm format, for example 06:00.',
+      );
+      return;
+    }
+
+    if (startTime === endTime) {
+      Alert.alert(
+        'Invalid shift duration',
+        'The start and end times cannot be the same.',
+      );
+      return;
+    }
+
+    if (
+      editShifts.some(
+        shift =>
+          shift.shift_name.trim().toLowerCase() === shiftName.toLowerCase(),
+      )
+    ) {
+      Alert.alert(
+        'Duplicate shift name',
+        'Each shift in the same roster must have a unique name.',
+      );
+      return;
+    }
+
+    setEditShifts(current => {
+      const next = [
+        ...current,
+        {
+          shift_name: shiftName,
+          start_time: startTime,
+          end_time: endTime,
+        },
+      ];
+
+      setSelectedShiftIndex(next.length - 1);
+      return next;
+    });
+
+    setNewShiftName('');
+    setNewShiftStart('');
+    setNewShiftEnd('');
+  };
+
+  const handleRemoveShift = (index: number) => {
+    if (editShifts.length <= 1) {
+      Alert.alert(
+        'Cannot remove shift',
+        'A duty roster must have at least one shift.',
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Remove shift?',
+      'Assignments belonging to this shift will also be removed.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => {
+            setEditShifts(current =>
+              current.filter((_, shiftIndex) => shiftIndex !== index),
+            );
+
+            setEditAssignments(current =>
+              current
+                .filter(assignment => assignment.shift_index !== index)
+                .map(assignment => ({
+                  ...assignment,
+                  shift_index:
+                    assignment.shift_index > index
+                      ? assignment.shift_index - 1
+                      : assignment.shift_index,
+                })),
+            );
+
+            setSelectedShiftIndex(current => {
+              if (current === index) {
+                return Math.max(0, index - 1);
+              }
+
+              return current > index ? current - 1 : current;
+            });
+          },
+        },
+      ],
+    );
+  };
+
   const handleAddOfficer = (officerId: number) => {
     if (selectedWorkplaceId === null) {
       Alert.alert('Select a workplace', 'Choose a workplace first.');
+      return;
+    }
+
+    if (editShifts.length === 0) {
+      Alert.alert('Add a shift', 'Create at least one shift first.');
       return;
     }
 
@@ -304,10 +491,10 @@ export default function HistoryScreen() {
       return;
     }
 
-    if (absentOfficerIds.includes(officerId)) {
+    if (offDutyOfficerIds.includes(officerId)) {
       Alert.alert(
-        'Officer unavailable',
-        'This officer is on leave or off on the selected duty date.',
+        'Officer off duty',
+        'This officer is currently marked Off Duty. Make the officer Available before assigning them.',
       );
       return;
     }
@@ -321,6 +508,7 @@ export default function HistoryScreen() {
       {
         officer_id: officerId,
         workplace_id: selectedWorkplaceId,
+        shift_index: selectedShiftIndex,
       },
     ]);
   };
@@ -344,6 +532,19 @@ export default function HistoryScreen() {
     );
   };
 
+  const handleChangeAssignmentShift = (
+    officerId: number,
+    shiftIndex: number,
+  ) => {
+    setEditAssignments(current =>
+      current.map(item =>
+        item.officer_id === officerId
+          ? { ...item, shift_index: shiftIndex }
+          : item,
+      ),
+    );
+  };
+
   const handleSaveEdit = async () => {
     if (editingRosterId === null || saving) {
       return;
@@ -353,6 +554,19 @@ export default function HistoryScreen() {
       Alert.alert(
         'Missing information',
         'Please enter the duty date and main place.',
+      );
+      return;
+    }
+
+    if (editShifts.length === 0) {
+      Alert.alert('Missing shifts', 'Add at least one duty shift.');
+      return;
+    }
+
+    if (editAssignments.length === 0) {
+      Alert.alert(
+        'Missing assignments',
+        'Add at least one officer to the roster.',
       );
       return;
     }
@@ -369,23 +583,68 @@ export default function HistoryScreen() {
       return;
     }
 
+    const offDutyAssignment = editAssignments.some(assignment =>
+      offDutyOfficerIds.includes(assignment.officer_id),
+    );
+
+    if (offDutyAssignment) {
+      Alert.alert(
+        'Officer off duty',
+        'One or more selected officers are currently Off Duty. Make them Available or remove their assignments before saving.',
+      );
+      return;
+    }
+
+    const invalidShift = editAssignments.some(
+      assignment =>
+        assignment.shift_index < 0 ||
+        assignment.shift_index >= editShifts.length,
+    );
+
+    if (invalidShift) {
+      Alert.alert(
+        'Invalid shift assignment',
+        'Review the shift selected for each officer.',
+      );
+      return;
+    }
+
+    const inactiveOrMissingAssignment = editAssignments.some(
+      assignment =>
+        !officers.some(
+          officer =>
+            officer.id === assignment.officer_id && officer.is_active === 1,
+        ) ||
+        !workplaces.some(workplace => workplace.id === assignment.workplace_id),
+    );
+
+    if (inactiveOrMissingAssignment) {
+      Alert.alert(
+        'Unavailable records',
+        'Some assignments refer to an unavailable officer or workplace. Remove or correct those assignments before saving.',
+      );
+      return;
+    }
+
     setSaving(true);
 
     const input: CreateDutyRosterInput = {
       duty_date: editDate.trim(),
-      shift_type: editShift,
       main_place: editMainPlace.trim(),
       notes: editNotes.trim(),
+      shifts: editShifts,
       assignments: editAssignments,
     };
 
     try {
       await updateDutyRoster(editingRosterId, input);
 
-      const [updatedRosters, updatedAssignments] = await Promise.all([
-        getAllDutyRosters(),
-        getDutyRosterAssignments(editingRosterId),
-      ]);
+      const [updatedRosters, updatedAssignments, updatedShifts] =
+        await Promise.all([
+          getAllDutyRosters(),
+          getDutyRosterAssignments(editingRosterId),
+          getDutyRosterShifts(editingRosterId),
+        ]);
 
       setRosters(updatedRosters);
 
@@ -394,11 +653,16 @@ export default function HistoryScreen() {
         [editingRosterId]: updatedAssignments,
       }));
 
+      setShiftsByRoster(current => ({
+        ...current,
+        [editingRosterId]: updatedShifts,
+      }));
+
       setEditingRosterId(null);
 
       Alert.alert(
         'Roster updated',
-        'The duty roster was updated successfully.',
+        'The duty roster and its shifts were updated successfully.',
       );
     } catch (error) {
       console.error('Unable to update duty roster:', error);
@@ -423,7 +687,7 @@ export default function HistoryScreen() {
       'Delete duty roster?',
       `Are you sure you want to delete the roster for ${formatDutyDate(
         roster.duty_date,
-      )}?\n\nIts officer assignments will also be removed. Officer and workplace records will remain intact.`,
+      )}?\n\nIts shifts and officer assignments will also be removed. Officer and workplace records will remain intact.`,
       [
         {
           text: 'Cancel',
@@ -441,6 +705,12 @@ export default function HistoryScreen() {
               );
 
               setAssignmentsByRoster(current => {
+                const updated = { ...current };
+                delete updated[roster.id];
+                return updated;
+              });
+
+              setShiftsByRoster(current => {
                 const updated = { ...current };
                 delete updated[roster.id];
                 return updated;
@@ -480,11 +750,15 @@ export default function HistoryScreen() {
     setExportingRosterId(roster.id);
 
     try {
-      const assignments =
-        assignmentsByRoster[roster.id] ??
-        (await getDutyRosterAssignments(roster.id));
-
-      const administrator = await getAdministrator();
+      const [assignments, shifts, administrator] = await Promise.all([
+        assignmentsByRoster[roster.id]
+          ? Promise.resolve(assignmentsByRoster[roster.id])
+          : getDutyRosterAssignments(roster.id),
+        shiftsByRoster[roster.id]
+          ? Promise.resolve(shiftsByRoster[roster.id])
+          : getDutyRosterShifts(roster.id),
+        getAdministrator(),
+      ]);
 
       if (!administrator) {
         throw new Error(
@@ -503,9 +777,14 @@ export default function HistoryScreen() {
         [roster.id]: assignments,
       }));
 
-      setExportAssignments(assignments);
+      setShiftsByRoster(current => ({
+        ...current,
+        [roster.id]: shifts,
+      }));
 
-      // Wait until the complete export layout has been measured.
+      setExportAssignments(assignments);
+      setExportShifts(shifts);
+
       const contentHeight = await new Promise<number>(resolve => {
         exportLayoutReadyRef.current = resolve;
         setExportRoster(roster);
@@ -515,7 +794,6 @@ export default function HistoryScreen() {
         throw new Error('Unable to measure the roster image.');
       }
 
-      // Allow the measured layout to finish rendering.
       await new Promise<void>(resolve => {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => resolve());
@@ -528,7 +806,7 @@ export default function HistoryScreen() {
         throw new Error('Unable to generate the roster image.');
       }
 
-      const fileName = `DutyDeskPro_${roster.duty_date}_${roster.shift_type}_${roster.id}`;
+      const fileName = `DutyDeskPro_${roster.duty_date}_${roster.id}`;
 
       const savedFileName = await saveRosterImage(imageUri, fileName);
 
@@ -550,18 +828,22 @@ export default function HistoryScreen() {
       setExportRoster(null);
       setExportAdministrator(null);
       setExportAssignments([]);
+      setExportShifts([]);
       setExportingRosterId(null);
     }
   };
 
-  const renderEditForm = (rosterId: number) => {
+  const renderEditForm = () => {
     const selectedOfficerIds = editAssignments.map(
       assignment => assignment.officer_id,
     );
 
     const inactiveOrMissingAssignment = editAssignments.some(
       assignment =>
-        !officers.some(officer => officer.id === assignment.officer_id) ||
+        !officers.some(
+          officer =>
+            officer.id === assignment.officer_id && officer.is_active === 1,
+        ) ||
         !workplaces.some(workplace => workplace.id === assignment.workplace_id),
     );
 
@@ -576,36 +858,10 @@ export default function HistoryScreen() {
             style={styles.textInput}
             value={editDate}
             onChangeText={handleEditDateChange}
-            placeholder="2026-11-27"
+            placeholder="2026-12-03"
             placeholderTextColor={colors.textSecondary}
             autoCapitalize="none"
           />
-        </View>
-
-        <View style={styles.fieldContainer}>
-          <Text style={styles.fieldLabel}>Shift</Text>
-
-          <View style={styles.selectorRow}>
-            {(['DAY', 'NIGHT'] as DutyShift[]).map(shift => (
-              <Pressable
-                key={shift}
-                style={[
-                  styles.selectorButton,
-                  editShift === shift && styles.selectorButtonActive,
-                ]}
-                onPress={() => setEditShift(shift)}
-              >
-                <Text
-                  style={[
-                    styles.selectorButtonText,
-                    editShift === shift && styles.selectorButtonTextActive,
-                  ]}
-                >
-                  {shift === 'DAY' ? 'Day Duty' : 'Night Duty'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
         </View>
 
         <View style={styles.fieldContainer}>
@@ -631,6 +887,124 @@ export default function HistoryScreen() {
             placeholderTextColor={colors.textSecondary}
             multiline
           />
+        </View>
+
+        <View style={styles.fieldContainer}>
+          <Text style={styles.sectionLabel}>Duty Shifts</Text>
+
+          {editShifts.map((shift, index) => {
+            const selected = selectedShiftIndex === index;
+
+            return (
+              <View
+                key={`edit-shift-${index}`}
+                style={[
+                  styles.optionButton,
+                  selected && styles.optionButtonActive,
+                  { marginBottom: 9 },
+                ]}
+              >
+                <Pressable onPress={() => setSelectedShiftIndex(index)}>
+                  <Text
+                    style={[
+                      styles.optionTitle,
+                      selected && styles.optionTitleActive,
+                    ]}
+                  >
+                    {shift.shift_name}
+                  </Text>
+
+                  <Text style={styles.optionSubtitle}>
+                    {shift.start_time || 'No start time'} -{' '}
+                    {shift.end_time || 'No end time'}
+                  </Text>
+
+                  <Text style={styles.optionSubtitle}>
+                    {
+                      editAssignments.filter(
+                        assignment => assignment.shift_index === index,
+                      ).length
+                    }{' '}
+                    officer(s)
+                  </Text>
+                </Pressable>
+
+                <View style={[styles.selectorRow, { marginTop: 9 }]}>
+                  <Pressable
+                    style={[
+                      styles.selectorButton,
+                      selected && styles.selectorButtonActive,
+                    ]}
+                    onPress={() => setSelectedShiftIndex(index)}
+                  >
+                    <Text
+                      style={[
+                        styles.selectorButtonText,
+                        selected && styles.selectorButtonTextActive,
+                      ]}
+                    >
+                      {selected ? 'Selected' : 'Select Shift'}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={styles.removeButton}
+                    onPress={() => handleRemoveShift(index)}
+                  >
+                    <Text style={styles.removeButtonText}>Remove</Text>
+                  </Pressable>
+                </View>
+              </View>
+            );
+          })}
+
+          <Text style={styles.fieldLabel}>Add Another Shift</Text>
+
+          <TextInput
+            style={styles.textInput}
+            value={newShiftName}
+            onChangeText={setNewShiftName}
+            placeholder="Shift name (e.g. Morning Shift)"
+            placeholderTextColor={colors.textSecondary}
+          />
+
+          <View style={[styles.selectorRow, { marginTop: 9 }]}>
+            <TextInput
+              style={[styles.textInput, { flex: 1 }]}
+              value={newShiftStart}
+              onChangeText={setNewShiftStart}
+              placeholder="Start (HH:mm)"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="numbers-and-punctuation"
+              maxLength={5}
+            />
+
+            <TextInput
+              style={[styles.textInput, { flex: 1 }]}
+              value={newShiftEnd}
+              onChangeText={setNewShiftEnd}
+              placeholder="End (HH:mm)"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="numbers-and-punctuation"
+              maxLength={5}
+            />
+          </View>
+
+          <Pressable
+            style={[styles.formButton, styles.saveButton, { marginTop: 10 }]}
+            onPress={handleAddShift}
+          >
+            <Text style={styles.formButtonText}>Add Shift</Text>
+          </Pressable>
+
+          {editShifts.some(
+            shift => !shift.start_time || !shift.end_time,
+          ) ? (
+            <Text style={{ color: colors.warning, fontSize: 12, marginTop: 8 }}>
+              One or more historical shifts have no recorded times. Enter their
+              original times before saving this roster.
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.fieldContainer}>
@@ -674,11 +1048,14 @@ export default function HistoryScreen() {
         </View>
 
         <View style={styles.fieldContainer}>
-          <Text style={styles.sectionLabel}>Add Active Officers</Text>
+          <Text style={styles.sectionLabel}>
+            Add Officers to{' '}
+            {editShifts[selectedShiftIndex]?.shift_name ?? 'Selected Shift'}
+          </Text>
 
           {officers.length === 0 ? (
             <Text style={styles.emptyDetails}>
-              No active officers are available.
+              No registered officers are available.
             </Text>
           ) : (
             <View style={styles.optionList}>
@@ -687,8 +1064,8 @@ export default function HistoryScreen() {
                 const assignedElsewhere = unavailableOfficerIds.includes(
                   officer.id,
                 );
-                const onLeaveOrOff = absentOfficerIds.includes(officer.id);
-                const unavailable = assignedElsewhere || onLeaveOrOff;
+                const offDuty = offDutyOfficerIds.includes(officer.id);
+                const unavailable = assignedElsewhere || offDuty;
 
                 return (
                   <Pressable
@@ -707,19 +1084,18 @@ export default function HistoryScreen() {
                         alreadyAdded && styles.optionTitleActive,
                       ]}
                     >
+                      FN: {officer.force_number} {officer.rank}{' '}
                       {officer.full_name}
                     </Text>
 
                     <Text style={styles.optionSubtitle}>
-                      {officer.rank}
-                      {'  •  '}
                       {alreadyAdded
-                        ? 'Already added'
+                        ? 'Already assigned to this roster'
                         : assignedElsewhere
-                        ? 'Already assigned on this date'
-                        : onLeaveOrOff
-                        ? 'On leave/off'
-                        : 'Tap to add'}
+                          ? 'Already assigned on this date'
+                          : offDuty
+                            ? 'Off Duty'
+                            : 'Tap to add'}
                     </Text>
                   </Pressable>
                 );
@@ -751,6 +1127,10 @@ export default function HistoryScreen() {
                 assignment.officer_id,
               );
 
+              const offDuty = offDutyOfficerIds.includes(
+                assignment.officer_id,
+              );
+
               return (
                 <View
                   key={assignment.officer_id}
@@ -758,11 +1138,16 @@ export default function HistoryScreen() {
                 >
                   <View style={styles.selectedAssignmentDetails}>
                     <Text style={styles.optionTitle}>
-                      {officer?.full_name ?? 'Inactive or unavailable officer'}
+                      {officer
+                        ? `FN: ${officer.force_number} ${officer.rank} ${officer.full_name}`
+                        : 'Unavailable officer'}
                     </Text>
 
                     <Text style={styles.optionSubtitle}>
-                      {workplace?.name ?? 'Inactive or unavailable workplace'}
+                      {editShifts[assignment.shift_index]?.shift_name ??
+                        'Unknown shift'}
+                      {' • '}
+                      {workplace?.name ?? 'Unavailable workplace'}
                     </Text>
 
                     {conflicting ? (
@@ -771,16 +1156,15 @@ export default function HistoryScreen() {
                       </Text>
                     ) : null}
 
-                    {officer && workplace ? (
-                      <Text
-                        style={styles.optionSubtitle}
-                        onPress={() => {
-                          // Workplace changes are available below.
-                        }}
-                      >
-                        Change workplace using the options below.
+                    {offDuty ? (
+                      <Text style={{ color: colors.warning, fontSize: 11 }}>
+                        Officer is currently Off Duty
                       </Text>
                     ) : null}
+
+                    <Text style={styles.optionSubtitle}>
+                      Change shift or workplace below.
+                    </Text>
                   </View>
 
                   <Pressable
@@ -797,9 +1181,9 @@ export default function HistoryScreen() {
           )}
         </View>
 
-        {editAssignments.length > 0 && workplaces.length > 0 ? (
+        {editAssignments.length > 0 ? (
           <View style={styles.fieldContainer}>
-            <Text style={styles.sectionLabel}>Change Assigned Workplaces</Text>
+            <Text style={styles.sectionLabel}>Change Assignment Details</Text>
 
             {editAssignments.map(assignment => {
               const officer = officers.find(
@@ -808,11 +1192,48 @@ export default function HistoryScreen() {
 
               return (
                 <View
-                  key={`workplace-${assignment.officer_id}`}
-                  style={{ marginBottom: 12 }}
+                  key={`assignment-${assignment.officer_id}`}
+                  style={{ marginBottom: 16 }}
                 >
                   <Text style={styles.optionTitle}>
                     {officer?.full_name ?? 'Unavailable officer'}
+                  </Text>
+
+                  <Text style={[styles.fieldLabel, { marginTop: 9 }]}>
+                    Shift
+                  </Text>
+
+                  <View style={styles.selectorRow}>
+                    {editShifts.map((shift, index) => (
+                      <Pressable
+                        key={`assignment-shift-${index}`}
+                        style={[
+                          styles.selectorButton,
+                          assignment.shift_index === index &&
+                            styles.selectorButtonActive,
+                        ]}
+                        onPress={() =>
+                          handleChangeAssignmentShift(
+                            assignment.officer_id,
+                            index,
+                          )
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.selectorButtonText,
+                            assignment.shift_index === index &&
+                              styles.selectorButtonTextActive,
+                          ]}
+                        >
+                          {shift.shift_name}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+
+                  <Text style={[styles.fieldLabel, { marginTop: 9 }]}>
+                    Workplace
                   </Text>
 
                   <View style={styles.selectorRow}>
@@ -851,8 +1272,8 @@ export default function HistoryScreen() {
 
         {inactiveOrMissingAssignment ? (
           <Text style={{ color: colors.warning, fontSize: 12, marginTop: 8 }}>
-            Some existing assignments refer to inactive officers or workplaces.
-            Remove those assignments before saving.
+            Some assignments refer to off-duty officers or inactive workplaces.
+            Correct or remove those assignments before saving.
           </Text>
         ) : null}
 
@@ -886,6 +1307,7 @@ export default function HistoryScreen() {
   const renderRoster = ({ item }: { item: DutyRoster }) => {
     const expanded = expandedRosterId === item.id;
     const assignments = assignmentsByRoster[item.id] ?? [];
+    const shifts = shiftsByRoster[item.id] ?? [];
 
     const workplaceNames = Array.from(
       new Set(assignments.map(assignment => assignment.workplace_name)),
@@ -921,20 +1343,17 @@ export default function HistoryScreen() {
             ) : null}
 
             <Text style={styles.rosterSummary}>
-              {item.shift_type === 'DAY' ? 'Day Duty' : 'Night Duty'}
+              {shiftsByRoster[item.id]
+                ? `${shifts.length} shift(s)`
+                : 'Multiple shifts'}
               {'  •  '}
               {assignmentsByRoster[item.id] ? assignments.length : '—'} officers
             </Text>
           </View>
 
           <View style={styles.rosterHeaderRight}>
-            <Text
-              style={[
-                styles.shiftBadge,
-                item.shift_type === 'DAY' ? styles.dayBadge : styles.nightBadge,
-              ]}
-            >
-              {item.shift_type}
+            <Text style={[styles.shiftBadge, styles.dayBadge]}>
+              {shiftsByRoster[item.id] ? `${shifts.length} SHIFTS` : 'ROSTER'}
             </Text>
 
             <Text style={styles.expandIcon}>{expanded ? '−' : '+'}</Text>
@@ -949,33 +1368,84 @@ export default function HistoryScreen() {
                   color={colors.primary}
                   style={styles.detailsLoader}
                 />
-              ) : assignments.length === 0 ? (
+              ) : shifts.length === 0 ? (
                 <Text style={styles.emptyDetails}>
-                  No officer assignments were found for this roster.
+                  No shifts were found for this roster.
                 </Text>
               ) : (
-                workplaceNames.map(workplaceName => {
-                  const workplaceAssignments = assignments.filter(
-                    assignment => assignment.workplace_name === workplaceName,
+                shifts.map(shift => {
+                  const shiftAssignments = assignments.filter(
+                    assignment => assignment.shift_id === shift.id,
+                  );
+
+                  const shiftWorkplaceNames = Array.from(
+                    new Set(
+                      shiftAssignments.map(
+                        assignment => assignment.workplace_name,
+                      ),
+                    ),
                   );
 
                   return (
-                    <View key={workplaceName} style={styles.workplaceGroup}>
-                      <Text style={styles.workplaceName}>{workplaceName}</Text>
+                    <View
+                      key={shift.id}
+                      style={[
+                        styles.workplaceGroup,
+                        {
+                          borderBottomWidth: 1,
+                          borderBottomColor: colors.border,
+                          paddingBottom: 12,
+                        },
+                      ]}
+                    >
+                      <Text style={styles.workplaceName}>
+                        {shift.shift_name}
+                      </Text>
 
-                      {workplaceAssignments.map(assignment => (
-                        <View key={assignment.id} style={styles.officerRow}>
-                          <View style={styles.officerDetails}>
-                            <Text style={styles.officerName}>
-                              {assignment.officer_name}
-                            </Text>
+                      <Text style={styles.optionSubtitle}>
+                        {formatShiftTime(shift)}
+                      </Text>
 
-                            <Text style={styles.officerRank}>
-                              {assignment.officer_rank}
-                            </Text>
-                          </View>
-                        </View>
-                      ))}
+                      {shiftAssignments.length === 0 ? (
+                        <Text style={styles.emptyDetails}>
+                          No officers assigned to this shift.
+                        </Text>
+                      ) : (
+                        shiftWorkplaceNames.map(workplaceName => {
+                          const workplaceAssignments = shiftAssignments.filter(
+                            assignment =>
+                              assignment.workplace_name === workplaceName,
+                          );
+
+                          return (
+                            <View
+                              key={`${shift.id}-${workplaceName}`}
+                              style={{ marginTop: 12 }}
+                            >
+                              <Text style={styles.optionTitle}>
+                                {workplaceName}
+                              </Text>
+
+                              {workplaceAssignments.map(assignment => (
+                                <View
+                                  key={assignment.id}
+                                  style={styles.officerRow}
+                                >
+                                  <View style={styles.officerDetails}>
+                                    <Text style={styles.officerName}>
+                                      {assignment.officer_name}
+                                    </Text>
+
+                                    <Text style={styles.officerRank}>
+                                      {assignment.officer_rank}
+                                    </Text>
+                                  </View>
+                                </View>
+                              ))}
+                            </View>
+                          );
+                        })
+                      )}
                     </View>
                   );
                 })
@@ -1019,7 +1489,7 @@ export default function HistoryScreen() {
               ) : null}
             </View>
 
-            {editing ? renderEditForm(item.id) : null}
+            {editing ? renderEditForm() : null}
           </>
         ) : null}
       </View>
@@ -1030,7 +1500,6 @@ export default function HistoryScreen() {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color={colors.primary} />
-
         <Text style={styles.loadingText}>Loading duty history...</Text>
       </View>
     );
@@ -1055,7 +1524,7 @@ export default function HistoryScreen() {
             <Text style={styles.heading}>Duty History</Text>
 
             <Text style={styles.subtitle}>
-              Review previously saved duty rosters and their officer
+              Review previously saved duty rosters, their shifts and officer
               allocations.
             </Text>
 
@@ -1074,6 +1543,7 @@ export default function HistoryScreen() {
           </View>
         }
       />
+
       {exportRoster ? (
         <View pointerEvents="none" style={styles.exportCaptureContainer}>
           <ViewShot
@@ -1110,10 +1580,6 @@ export default function HistoryScreen() {
               <View style={styles.exportAccentLine} />
 
               <Text style={styles.exportMainHeading}>Duty Roster</Text>
-              <Text style={styles.exportShiftHeading}>
-                SHIFT:{' '}
-                {exportRoster.shift_type === 'DAY' ? 'DAY DUTY' : 'NIGHT DUTY'}
-              </Text>
 
               <View style={styles.exportInfoGrid}>
                 <View style={styles.exportInfoItem}>
@@ -1129,15 +1595,6 @@ export default function HistoryScreen() {
                 </View>
 
                 <View style={styles.exportInfoItem}>
-                  <Text style={styles.exportInfoLabel}>SHIFT</Text>
-                  <Text style={styles.exportInfoValue}>
-                    {exportRoster.shift_type === 'DAY'
-                      ? 'Day Duty'
-                      : 'Night Duty'}
-                  </Text>
-                </View>
-
-                <View style={styles.exportInfoItem}>
                   <Text style={styles.exportInfoLabel}>MAIN PLACE</Text>
                   <Text style={styles.exportInfoValue}>
                     {exportRoster.main_place}
@@ -1149,44 +1606,82 @@ export default function HistoryScreen() {
                 OFFICER ALLOCATIONS
               </Text>
 
-              {Array.from(
-                new Set(
-                  exportAssignments.map(
-                    assignment => assignment.workplace_name,
+              {exportShifts.map(shift => {
+                const shiftAssignments = exportAssignments.filter(
+                  assignment => assignment.shift_id === shift.id,
+                );
+
+                const workplaceNames = Array.from(
+                  new Set(
+                    shiftAssignments.map(
+                      assignment => assignment.workplace_name,
+                    ),
                   ),
-                ),
-              ).map(workplaceName => {
-                const workplaceAssignments = exportAssignments.filter(
-                  assignment => assignment.workplace_name === workplaceName,
                 );
 
                 return (
-                  <View key={workplaceName} style={styles.exportWorkplaceGroup}>
-                    <Text style={styles.exportWorkplaceName}>
-                      {workplaceName}
+                  <View
+                    key={shift.id}
+                    style={styles.exportWorkplaceGroup}
+                  >
+                    <Text style={styles.exportShiftGroup}>
+                      {shift.shift_name}
                     </Text>
 
-                    {workplaceAssignments[0]?.workplace_notes ? (
-                      <Text style={styles.exportWorkplaceNotes}>
-                        {workplaceAssignments[0].workplace_notes}
+                    <Text style={styles.exportShiftTime}>
+                      {formatShiftTime(shift)}
+                    </Text>
+
+                    {workplaceNames.length === 0 ? (
+                      <Text style={styles.exportEmptyText}>
+                        No officer assignments recorded for this shift.
                       </Text>
-                    ) : null}
+                    ) : (
+                      workplaceNames.map(workplaceName => {
+                        const workplaceAssignments = shiftAssignments.filter(
+                          assignment =>
+                            assignment.workplace_name === workplaceName,
+                        );
 
-                    {workplaceAssignments.map((assignment, index) => (
-                      <View key={assignment.id} style={styles.exportOfficerRow}>
-                        <Text style={styles.exportOfficerNumber}>
-                          {index + 1}.
-                        </Text>
+                        return (
+                          <View
+                            key={`${shift.id}-${workplaceName}`}
+                            style={{ marginTop: 18 }}
+                          >
+                            <Text style={styles.exportWorkplaceName}>
+                              {workplaceName}
+                            </Text>
 
-                        <Text style={styles.exportOfficerName}>
-                          {assignment.officer_name}
-                        </Text>
+                            {workplaceAssignments[0]?.workplace_notes ? (
+                              <Text style={styles.exportWorkplaceNotes}>
+                                {workplaceAssignments[0].workplace_notes}
+                              </Text>
+                            ) : null}
 
-                        <Text style={styles.exportOfficerRank}>
-                          {assignment.officer_rank}
-                        </Text>
-                      </View>
-                    ))}
+                            {workplaceAssignments.map(
+                              (assignment, index) => (
+                                <View
+                                  key={assignment.id}
+                                  style={styles.exportOfficerRow}
+                                >
+                                  <Text style={styles.exportOfficerNumber}>
+                                    {index + 1}.
+                                  </Text>
+
+                                  <Text style={styles.exportOfficerName}>
+                                    {assignment.officer_name}
+                                  </Text>
+
+                                  <Text style={styles.exportOfficerRank}>
+                                    {assignment.officer_rank}
+                                  </Text>
+                                </View>
+                              ),
+                            )}
+                          </View>
+                        );
+                      })
+                    )}
                   </View>
                 );
               })}
