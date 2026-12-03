@@ -11,6 +11,7 @@ export type Administrator = {
   first_name: string;
   last_name: string;
   rank: string;
+  force_number: number;
   service_number: string;
   platoon_number: string;
   officer_id: number;
@@ -21,13 +22,176 @@ export type Administrator = {
 export type CreateAdministratorInput = {
   first_name: string;
   last_name: string;
-  rank: string;
-  service_number: string;
+  rank?: string;
+  force_number?: number;
+  service_number?: string;
   platoon_number: string;
 };
 
 /**
+ * Gets the next available Force Number.
+ */
+async function getNextForceNumber(executor: {
+  executeAsync: (...args: any[]) => Promise<any>;
+}): Promise<number> {
+  const result = await executor.executeAsync(
+    'SELECT COALESCE(MAX(force_number), 0) AS maximum FROM officers',
+  );
+
+  return (result.rows.item(0)?.maximum ?? 0) + 1;
+}
+
+/**
+ * Inserts an officer at a Force Number.
+ * Existing officers at that number and below are moved forward.
+ *
+ * This must be called inside a database transaction.
+ */
+async function insertOfficerAtForceNumber(
+  executor: {
+    executeAsync: (...args: any[]) => Promise<any>;
+  },
+  forceNumber: number,
+  fullName: string,
+  rank: string,
+): Promise<number> {
+  const nextNumber = await getNextForceNumber(executor);
+
+  if (forceNumber < 1 || forceNumber > nextNumber) {
+    throw new Error(`Force Number must be between 1 and ${nextNumber}.`);
+  }
+
+  // Temporarily move affected officers to negative numbers
+  // to avoid collisions with the unique Force Number index.
+  await executor.executeAsync(
+    `UPDATE officers
+     SET force_number = -force_number
+     WHERE force_number >= ?`,
+    [forceNumber],
+  );
+
+  // Restore them one position higher.
+  await executor.executeAsync(
+    `UPDATE officers
+     SET force_number = -force_number + 1
+     WHERE force_number < 0`,
+  );
+
+  const result = await executor.executeAsync(
+    `INSERT INTO officers (
+       force_number,
+       service_number,
+       full_name,
+       rank,
+       is_active
+     )
+     VALUES (?, NULL, ?, ?, 1)`,
+    [forceNumber, fullName, rank],
+  );
+
+  if (result.insertId === undefined) {
+    throw new Error('Unable to register officer. Please try again.');
+  }
+
+  return result.insertId;
+}
+
+/**
+ * Repositions an existing officer.
+ *
+ * This must be called inside a database transaction.
+ */
+async function repositionOfficer(
+  executor: {
+    executeAsync: (...args: any[]) => Promise<any>;
+  },
+  officerId: number,
+  targetNumber: number,
+): Promise<void> {
+  const officerResult = await executor.executeAsync(
+    'SELECT force_number FROM officers WHERE id = ?',
+    [officerId],
+  );
+
+  const currentNumber = officerResult.rows.item(0)?.force_number;
+
+  if (currentNumber === undefined) {
+    throw new Error('Officer not found. Please refresh and try again.');
+  }
+
+  const maximumResult = await executor.executeAsync(
+    'SELECT COALESCE(MAX(force_number), 0) AS maximum FROM officers',
+  );
+
+  const maximum = maximumResult.rows.item(0)?.maximum ?? 0;
+
+  if (
+    !Number.isInteger(targetNumber) ||
+    targetNumber < 1 ||
+    targetNumber > maximum
+  ) {
+    throw new Error(`Force Number must be between 1 and ${maximum}.`);
+  }
+
+  if (targetNumber === currentNumber) {
+    return;
+  }
+
+  // Temporarily move the edited officer out of the sequence.
+  await executor.executeAsync(
+    'UPDATE officers SET force_number = ? WHERE id = ?',
+    [-currentNumber, officerId],
+  );
+
+  if (targetNumber < currentNumber) {
+    // Move officers between the target and old position forward.
+    await executor.executeAsync(
+      `UPDATE officers
+       SET force_number = -force_number
+       WHERE force_number >= ?
+         AND force_number < ?`,
+      [targetNumber, currentNumber],
+    );
+
+    await executor.executeAsync(
+      `UPDATE officers
+       SET force_number = -force_number + 1
+       WHERE force_number < 0
+         AND id != ?`,
+      [officerId],
+    );
+  } else {
+    // Move officers between the old and target positions backward.
+    await executor.executeAsync(
+      `UPDATE officers
+       SET force_number = -force_number
+       WHERE force_number > ?
+         AND force_number <= ?`,
+      [currentNumber, targetNumber],
+    );
+
+    await executor.executeAsync(
+      `UPDATE officers
+       SET force_number = -force_number - 1
+       WHERE force_number < 0
+         AND id != ?`,
+      [officerId],
+    );
+  }
+
+  // Put the edited officer into the requested position.
+  await executor.executeAsync(
+    `UPDATE officers
+     SET force_number = ?
+     WHERE id = ?`,
+    [targetNumber, officerId],
+  );
+}
+
+/**
  * Registers a new officer.
+ * Force Number defaults to the next number.
+ * Rank defaults to PC.
  */
 export async function createOfficer(
   input: CreateOfficerInput,
@@ -35,44 +199,31 @@ export async function createOfficer(
   const db = getDatabase();
 
   const fullName = input.full_name.trim();
-  const rank = input.rank.trim();
-  const serviceNumber = input.service_number?.trim() || null;
+  const rank = input.rank?.trim() || 'PC';
+
+  const legacyNumber = input.service_number?.trim();
+  const requestedNumber =
+    input.force_number ?? (legacyNumber ? Number(legacyNumber) : undefined);
 
   if (!fullName) {
     throw new Error('Officer name is required.');
   }
 
-  if (!rank) {
-    throw new Error('Officer rank is required.');
+  if (
+    requestedNumber !== undefined &&
+    (!Number.isInteger(requestedNumber) || requestedNumber < 1)
+  ) {
+    throw new Error('Please enter a valid positive Force Number.');
   }
 
   try {
-    const result = await db.executeAsync(
-      `INSERT INTO officers (service_number, full_name, rank)
-       VALUES (?, ?, ?)`,
-      [serviceNumber, fullName, rank],
-    );
+    return await db.transaction(async tx => {
+      const forceNumber = requestedNumber ?? (await getNextForceNumber(tx));
 
-    if (result.insertId === undefined) {
-      throw new Error('Unable to register officer. Please try again.');
-    }
-
-    return result.insertId;
+      return insertOfficerAtForceNumber(tx, forceNumber, fullName, rank);
+    });
   } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-
-    if (
-      errorMessage.includes('UNIQUE constraint failed: officers.service_number')
-    ) {
-      throw new Error(
-        'This service number is already registered. Please check the number and try again.',
-      );
-    }
-
-    if (
-      error instanceof Error &&
-      error.message === 'Unable to register officer. Please try again.'
-    ) {
+    if (error instanceof Error && error.message.startsWith('Force Number')) {
       throw error;
     }
 
@@ -82,9 +233,8 @@ export async function createOfficer(
   }
 }
 
-
 /**
- * Updates an existing officer's details.
+ * Updates an officer's details and Force Number.
  */
 export async function updateOfficer(
   id: number,
@@ -93,41 +243,57 @@ export async function updateOfficer(
   const db = getDatabase();
 
   const fullName = input.full_name.trim();
-  const rank = input.rank.trim();
-  const serviceNumber = input.service_number?.trim() || null;
+  const rank = input.rank?.trim() || 'PC';
+
+  const legacyNumber = input.service_number?.trim();
+  const requestedNumber =
+    input.force_number ?? (legacyNumber ? Number(legacyNumber) : undefined);
 
   if (!fullName) {
     throw new Error('Officer name is required.');
   }
 
-  if (!rank) {
-    throw new Error('Officer rank is required.');
+  if (
+    requestedNumber !== undefined &&
+    (!Number.isInteger(requestedNumber) || requestedNumber < 1)
+  ) {
+    throw new Error('Please enter a valid positive Force Number.');
   }
 
   try {
-    const result = await db.executeAsync(
-      `UPDATE officers
-       SET full_name = ?,
-           rank = ?,
-           service_number = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
-      [fullName, rank, serviceNumber, id],
-    );
-
-    if (result.rowsAffected !== 1) {
-      throw new Error('Officer not found. Please refresh and try again.');
-    }
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-
-    if (message.includes('UNIQUE constraint failed: officers.service_number')) {
-      throw new Error(
-        'This service number is already registered to another officer.',
+    await db.transaction(async tx => {
+      const officerResult = await tx.executeAsync(
+        'SELECT id FROM officers WHERE id = ?',
+        [id],
       );
-    }
 
-    if (message.startsWith('Officer not found')) {
+      if (officerResult.rows.length === 0) {
+        throw new Error('Officer not found. Please refresh and try again.');
+      }
+
+      if (requestedNumber !== undefined) {
+        await repositionOfficer(tx, id, requestedNumber);
+      }
+
+      const result = await tx.executeAsync(
+        `UPDATE officers
+         SET full_name = ?,
+             rank = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [fullName, rank, id],
+      );
+
+      if (result.rowsAffected !== 1) {
+        throw new Error('Officer not found. Please refresh and try again.');
+      }
+    });
+  } catch (error: unknown) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith('Force Number') ||
+        error.message.startsWith('Officer not found'))
+    ) {
       throw error;
     }
 
@@ -159,7 +325,7 @@ export async function deleteOfficer(id: number): Promise<void> {
 
   if (assignments.rows.length > 0) {
     throw new Error(
-      'This officer has historical duty assignments and cannot be permanently deleted. Deactivate the officer instead.',
+      'This officer has historical duty assignments and cannot be permanently deleted.',
     );
   }
 
@@ -170,25 +336,44 @@ export async function deleteOfficer(id: number): Promise<void> {
 
   if (absences.rows.length > 0) {
     throw new Error(
-      'This officer has leave/off records. Delete those records before permanently deleting the officer.',
+      'This officer has old leave/off records. Delete those records before permanently deleting the officer.',
     );
   }
 
-  const result = await db.executeAsync(
-    'DELETE FROM officers WHERE id = ?',
-    [id],
-  );
+  try {
+    await db.transaction(async tx => {
+      await tx.executeAsync('DELETE FROM officers WHERE id = ?', [id]);
 
-  if (result.rowsAffected !== 1) {
+      // Close the gap left by the deleted officer.
+      const remaining = await tx.executeAsync<{ id: number }>(
+        'SELECT id FROM officers ORDER BY force_number ASC',
+      );
+
+      // Move all numbers temporarily to avoid unique-index collisions.
+      await tx.executeAsync('UPDATE officers SET force_number = -force_number');
+
+      for (let index = 0; index < remaining.rows.length; index += 1) {
+        const officer = remaining.rows.item(index);
+
+        if (!officer) {
+          continue;
+        }
+
+        await tx.executeAsync(
+          'UPDATE officers SET force_number = ? WHERE id = ?',
+          [index + 1, officer.id],
+        );
+      }
+    });
+  } catch {
     throw new Error(
       'Unable to delete this officer. Please refresh and try again.',
     );
   }
 }
 
-
 /**
- * Retrieves all active officers.
+ * Retrieves available officers.
  */
 export async function getAllOfficers(): Promise<Officer[]> {
   const db = getDatabase();
@@ -197,7 +382,7 @@ export async function getAllOfficers(): Promise<Officer[]> {
     `SELECT *
      FROM officers
      WHERE is_active = 1
-     ORDER BY full_name COLLATE NOCASE ASC`,
+     ORDER BY force_number ASC`,
   );
 
   return result.rows._array;
@@ -218,60 +403,103 @@ export async function getOfficerById(id: number): Promise<Officer | null> {
 }
 
 /**
- * Deactivates an officer without permanently deleting their record.
+ * Marks an officer Off Duty.
  */
-export async function deactivateOfficer(id: number): Promise<void> {
+export async function markOfficerOffDuty(id: number): Promise<void> {
   const db = getDatabase();
 
-  await db.executeAsync(
+  const result = await db.executeAsync(
     `UPDATE officers
      SET is_active = 0,
          updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`,
+     WHERE id = ? AND is_active = 1`,
     [id],
   );
+
+  if (result.rowsAffected !== 1) {
+    throw new Error(
+      'Unable to mark this officer Off Duty. Please refresh and try again.',
+    );
+  }
 }
 
 /**
- * Retrieves all deactivated officers.
+ * Marks an officer Available.
  */
-export async function getDeactivatedOfficers(): Promise<Officer[]> {
-  const db = getDatabase();
-
-  const result = await db.executeAsync<Officer>(
-    `SELECT *
-     FROM officers
-     WHERE is_active = 0
-     ORDER BY full_name COLLATE NOCASE ASC`,
-  );
-
-  return result.rows._array;
-}
-
-/**
- * Reactivates a previously deactivated officer.
- */
-export async function reactivateOfficer(id: number): Promise<void> {
+export async function markOfficerAvailable(id: number): Promise<void> {
   const db = getDatabase();
 
   const result = await db.executeAsync(
     `UPDATE officers
      SET is_active = 1,
          updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?
-       AND is_active = 0`,
+     WHERE id = ? AND is_active = 0`,
     [id],
   );
 
   if (result.rowsAffected !== 1) {
     throw new Error(
-      'Unable to reactivate this officer. Please refresh and try again.',
+      'Unable to mark this officer Available. Please refresh and try again.',
     );
   }
 }
 
 /**
- * Records an officer's leave/off period.
+ * Retrieves all Off Duty officers.
+ */
+export async function getOffDutyOfficers(): Promise<Officer[]> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<Officer>(
+    `SELECT *
+     FROM officers
+     WHERE is_active = 0
+     ORDER BY force_number ASC`,
+  );
+
+  return result.rows._array;
+}
+
+/**
+ * Retrieves every registered officer, regardless of availability.
+ */
+export async function getEveryOfficer(): Promise<Officer[]> {
+  const db = getDatabase();
+
+  const result = await db.executeAsync<Officer>(
+    `SELECT *
+     FROM officers
+     ORDER BY force_number ASC`,
+  );
+
+  return result.rows._array;
+}
+
+/**
+ * Legacy compatibility function.
+ * The new availability workflow no longer uses date ranges.
+ */
+export async function deactivateOfficer(id: number): Promise<void> {
+  return markOfficerOffDuty(id);
+}
+
+/**
+ * Legacy compatibility function.
+ */
+export async function getDeactivatedOfficers(): Promise<Officer[]> {
+  return getOffDutyOfficers();
+}
+
+/**
+ * Legacy compatibility function.
+ */
+export async function reactivateOfficer(id: number): Promise<void> {
+  return markOfficerAvailable(id);
+}
+
+/**
+ * Legacy leave/off functions retained temporarily while the
+ * old screen is being replaced.
  */
 export async function createOfficerAbsence(
   input: CreateOfficerAbsenceInput,
@@ -288,7 +516,6 @@ export async function createOfficerAbsence(
     }
 
     const [year, month, day] = value.split('-').map(Number);
-
     const parsed = new Date(Date.UTC(year, month - 1, day));
 
     return (
@@ -312,7 +539,7 @@ export async function createOfficerAbsence(
   );
 
   if (!officerResult.rows.item(0)) {
-    throw new Error('This officer is not active or could not be found.');
+    throw new Error('This officer is not available or could not be found.');
   }
 
   const overlapResult = await db.executeAsync<{ id: number }>(
@@ -354,9 +581,6 @@ export async function createOfficerAbsence(
   }
 }
 
-/**
- * Retrieves all leave/off periods for an officer.
- */
 export async function getOfficerAbsences(
   officerId: number,
 ): Promise<OfficerAbsence[]> {
@@ -374,35 +598,15 @@ export async function getOfficerAbsences(
 }
 
 /**
- * Retrieves officers who are active and not on leave/off
- * for the specified duty date.
+ * Duty allocation now depends only on the officer's current availability.
+ * The date argument is retained for compatibility with existing screens.
  */
 export async function getAvailableOfficers(
-  dutyDate: string,
+  _dutyDate: string,
 ): Promise<Officer[]> {
-  const db = getDatabase();
-
-  const result = await db.executeAsync<Officer>(
-    `SELECT o.*
-     FROM officers o
-     WHERE o.is_active = 1
-       AND NOT EXISTS (
-         SELECT 1
-         FROM officer_absences a
-         WHERE a.officer_id = o.id
-           AND a.start_date <= ?
-           AND a.end_date >= ?
-       )
-     ORDER BY o.full_name COLLATE NOCASE ASC`,
-    [dutyDate, dutyDate],
-  );
-
-  return result.rows._array;
+  return getAllOfficers();
 }
 
-/**
- * Deletes a leave/off period.
- */
 export async function deleteOfficerAbsence(absenceId: number): Promise<void> {
   const db = getDatabase();
 
@@ -420,6 +624,7 @@ export async function deleteOfficerAbsence(absenceId: number): Promise<void> {
 
 /**
  * Retrieves the locally registered administrator.
+ * Force Number is read from the linked officer record.
  */
 export async function getAdministrator(): Promise<Administrator | null> {
   const db = getDatabase();
@@ -430,6 +635,7 @@ export async function getAdministrator(): Promise<Administrator | null> {
       a.first_name,
       a.last_name,
       o.rank,
+      o.force_number,
       a.service_number,
       a.platoon_number,
       a.officer_id,
@@ -445,6 +651,7 @@ export async function getAdministrator(): Promise<Administrator | null> {
 
 /**
  * Registers the administrator and creates their linked officer record.
+ * The administrator uses the same Force Number sequence as all officers.
  */
 export async function createAdministrator(
   input: CreateAdministratorInput,
@@ -453,12 +660,22 @@ export async function createAdministrator(
 
   const firstName = input.first_name.trim();
   const lastName = input.last_name.trim();
-  const rank = input.rank.trim();
-  const serviceNumber = input.service_number.trim();
+  const rank = input.rank?.trim() || 'PC';
   const platoonNumber = input.platoon_number.trim();
 
-  if (!firstName || !lastName || !rank || !serviceNumber || !platoonNumber) {
+  const legacyNumber = input.service_number?.trim();
+  const requestedNumber =
+    input.force_number ?? (legacyNumber ? Number(legacyNumber) : undefined);
+
+  if (!firstName || !lastName || !platoonNumber) {
     throw new Error('Please complete all administrator registration fields.');
+  }
+
+  if (
+    requestedNumber !== undefined &&
+    (!Number.isInteger(requestedNumber) || requestedNumber < 1)
+  ) {
+    throw new Error('Please enter a valid positive Force Number.');
   }
 
   const existingAdministrator = await getAdministrator();
@@ -469,70 +686,43 @@ export async function createAdministrator(
     );
   }
 
-  let officerId: number | undefined;
-
   try {
-    const officerResult = await db.executeAsync(
-      `INSERT INTO officers (service_number, full_name, rank)
-       VALUES (?, ?, ?)`,
-      [serviceNumber, `${firstName} ${lastName}`, rank],
-    );
+    return await db.transaction(async tx => {
+      const forceNumber = requestedNumber ?? (await getNextForceNumber(tx));
 
-    if (officerResult.insertId === undefined) {
-      throw new Error('Unable to create the administrator officer record.');
-    }
+      const officerId = await insertOfficerAtForceNumber(
+        tx,
+        forceNumber,
+        `${firstName} ${lastName}`,
+        rank,
+      );
 
-    officerId = officerResult.insertId;
+      // service_number is retained in the legacy administrator table
+      // until its schema is fully retired.
+      await tx.executeAsync(
+        `INSERT INTO administrators (
+           id,
+           first_name,
+           last_name,
+           service_number,
+           platoon_number,
+           officer_id
+         )
+         VALUES (1, ?, ?, ?, ?, ?)`,
+        [firstName, lastName, String(forceNumber), platoonNumber, officerId],
+      );
 
-    await db.executeAsync(
-      `INSERT INTO administrators (
-         id,
-         first_name,
-         last_name,
-         service_number,
-         platoon_number,
-         officer_id
-       )
-       VALUES (1, ?, ?, ?, ?, ?)`,
-      [firstName, lastName, serviceNumber, platoonNumber, officerId],
-    );
-
-    return officerId;
+      return officerId;
+    });
   } catch (error: unknown) {
-    if (officerId !== undefined) {
-      try {
-        await db.executeAsync('DELETE FROM officers WHERE id = ?', [officerId]);
-      } catch (cleanupError) {
-        console.error(
-          'Unable to clean up incomplete administrator registration:',
-          cleanupError,
-        );
-      }
+    if (error instanceof Error && error.message.startsWith('Force Number')) {
+      throw error;
     }
 
     const message = error instanceof Error ? error.message : String(error);
 
-    if (message.includes('officers.service_number')) {
-      throw new Error(
-        'This service number is already registered. Please check the number.',
-      );
-    }
-
     if (message.includes('administrators.id')) {
       throw new Error('An administrator is already registered.');
-    }
-
-    if (message.includes('administrators.service_number')) {
-      throw new Error(
-        'This administrator service number is already registered.',
-      );
-    }
-
-    if (
-      error instanceof Error &&
-      error.message.startsWith('Unable to create')
-    ) {
-      throw error;
     }
 
     throw new Error(
@@ -554,17 +744,18 @@ export async function deleteAdministrator(): Promise<void> {
     throw new Error('No administrator registration was found.');
   }
 
-  await db.executeAsync('DELETE FROM administrators WHERE id = 1');
+  await db.transaction(async tx => {
+    await tx.executeAsync('DELETE FROM administrators WHERE id = 1');
 
-  await db.executeAsync(
-    `UPDATE officers
-     SET is_active = 0,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`,
-    [administrator.officer_id],
-  );
+    await tx.executeAsync(
+      `UPDATE officers
+       SET is_active = 0,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [administrator.officer_id],
+    );
+  });
 }
-
 
 /**
  * Permanently removes all operational data while preserving
@@ -577,9 +768,7 @@ export async function purgeOperationalData(): Promise<void> {
     await db.transaction(async tx => {
       const administratorResult = await tx.executeAsync<{
         officer_id: number;
-      }>(
-        'SELECT officer_id FROM administrators WHERE id = 1',
-      );
+      }>('SELECT officer_id FROM administrators WHERE id = 1');
 
       const administratorOfficerId =
         administratorResult.rows.item(0)?.officer_id;
@@ -590,19 +779,21 @@ export async function purgeOperationalData(): Promise<void> {
         );
       }
 
-      // Delete dependent records first.
       await tx.executeAsync('DELETE FROM duty_assignments');
       await tx.executeAsync('DELETE FROM officer_absences');
       await tx.executeAsync('DELETE FROM duty_rosters');
 
-      // Preserve the administrator's linked officer.
+      await tx.executeAsync('DELETE FROM officers WHERE id != ?', [
+        administratorOfficerId,
+      ]);
+
+      await tx.executeAsync('DELETE FROM workplaces');
+
+      // Reset the preserved administrator to Force Number 1.
       await tx.executeAsync(
-        'DELETE FROM officers WHERE id != ?',
+        'UPDATE officers SET force_number = 1 WHERE id = ?',
         [administratorOfficerId],
       );
-
-      // Delete all workplaces.
-      await tx.executeAsync('DELETE FROM workplaces');
     });
   } catch (error: unknown) {
     if (

@@ -55,10 +55,6 @@ const styles = StyleSheet.create({
     color: colors.text,
     backgroundColor: colors.background,
   },
-  descriptionInput: {
-    minHeight: 90,
-    textAlignVertical: 'top',
-  },
   registerButton: {
     minHeight: 40,
     paddingHorizontal: 12,
@@ -76,17 +72,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-  listHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 20,
-    marginBottom: 14,
-  },
   totalCount: {
     fontSize: 13,
     fontWeight: '600',
     color: colors.textSecondary,
+    marginBottom: 12,
   },
   tabsContainer: {
     flexDirection: 'row',
@@ -98,6 +88,7 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     paddingVertical: 11,
+    paddingHorizontal: 3,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 8,
@@ -107,9 +98,10 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   tabText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     color: colors.textSecondary,
+    textAlign: 'center',
   },
   activeTabText: {
     color: colors.primary,
@@ -121,9 +113,6 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   officerCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     backgroundColor: colors.surface,
     borderRadius: 12,
     borderWidth: 1,
@@ -132,30 +121,45 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   officerDetails: {
-    flex: 1,
-    marginRight: 10,
+    marginBottom: 12,
   },
   officerActions: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
   },
   officerName: {
     fontSize: 15,
     fontWeight: '700',
     color: colors.text,
+    lineHeight: 22,
   },
-  officerRank: {
-    fontSize: 13,
-    color: colors.primary,
-    marginTop: 4,
-  },
-  serviceNumber: {
+  officerStatus: {
     fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 4,
+    fontWeight: '600',
+    marginTop: 5,
   },
-  deactivateButton: {
+  availableStatus: {
+    color: colors.primary,
+  },
+  offDutyStatus: {
+    color: colors.danger,
+  },
+  editButton: {
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editButtonText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  deleteButton: {
     paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: 8,
@@ -163,24 +167,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  deactivateButtonText: {
+  deleteButtonText: {
     color: colors.danger,
     fontSize: 12,
     fontWeight: '600',
-  },
-  reactivateButton: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 8,
-    backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reactivateButtonText: {
-    color: colors.primary,
-    fontSize: 12,
-    fontWeight: '700',
   },
   emptyState: {
     marginTop: 25,
@@ -264,19 +254,6 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 13,
     fontWeight: '700',
-  },
-  editButton: {
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editButtonText: {
-    color: colors.primary,
-    fontSize: 12,
-    fontWeight: '600',
   },
   emptyText: {
     textAlign: 'center',

@@ -1,6 +1,7 @@
 
 export type Officer = {
   id: number;
+  force_number: number;
   service_number: string | null;
   full_name: string;
   rank: string;
@@ -10,6 +11,7 @@ export type Officer = {
 };
 
 export type CreateOfficerInput = {
+  force_number?: number;
   service_number?: string;
   full_name: string;
   rank: string;

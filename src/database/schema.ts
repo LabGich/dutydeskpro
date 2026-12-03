@@ -1,3 +1,4 @@
+
 import type { NitroSQLiteConnection } from 'react-native-nitro-sqlite';
 
 export async function runMigrations(db: NitroSQLiteConnection): Promise<void> {
@@ -292,6 +293,7 @@ export async function runMigrations(db: NitroSQLiteConnection): Promise<void> {
       },
     ]);
   }
+
   // Migration 7: Track actual duty roster edits.
   if (currentVersion < 7) {
     await db.executeBatchAsync([
@@ -303,6 +305,38 @@ export async function runMigrations(db: NitroSQLiteConnection): Promise<void> {
       },
       {
         query: 'PRAGMA user_version = 7',
+      },
+    ]);
+  }
+
+  // Migration 8: Introduce Force Numbers.
+  // Existing officers receive consecutive numbers in registration order.
+  if (currentVersion < 8) {
+    await db.executeBatchAsync([
+      {
+        query: `
+          ALTER TABLE officers
+          ADD COLUMN force_number INTEGER
+        `,
+      },
+      {
+        query: `
+          UPDATE officers
+          SET force_number = (
+            SELECT COUNT(*)
+            FROM officers AS earlier
+            WHERE earlier.id <= officers.id
+          )
+        `,
+      },
+      {
+        query: `
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_officers_force_number
+          ON officers(force_number)
+        `,
+      },
+      {
+        query: 'PRAGMA user_version = 8',
       },
     ]);
   }
