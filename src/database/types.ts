@@ -12,7 +12,6 @@ export type Officer = {
 
 export type CreateOfficerInput = {
   force_number?: number;
-  service_number?: string;
   full_name: string;
   rank: string;
 };

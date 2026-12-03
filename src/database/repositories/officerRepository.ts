@@ -24,7 +24,6 @@ export type CreateAdministratorInput = {
   last_name: string;
   rank?: string;
   force_number?: number;
-  service_number?: string;
   platoon_number: string;
 };
 
@@ -201,9 +200,7 @@ export async function createOfficer(
   const fullName = input.full_name.trim();
   const rank = input.rank?.trim() || 'PC';
 
-  const legacyNumber = input.service_number?.trim();
-  const requestedNumber =
-    input.force_number ?? (legacyNumber ? Number(legacyNumber) : undefined);
+  const requestedNumber = input.force_number;
 
   if (!fullName) {
     throw new Error('Officer name is required.');
@@ -245,9 +242,7 @@ export async function updateOfficer(
   const fullName = input.full_name.trim();
   const rank = input.rank?.trim() || 'PC';
 
-  const legacyNumber = input.service_number?.trim();
-  const requestedNumber =
-    input.force_number ?? (legacyNumber ? Number(legacyNumber) : undefined);
+  const requestedNumber = input.force_number;
 
   if (!fullName) {
     throw new Error('Officer name is required.');
@@ -663,9 +658,7 @@ export async function createAdministrator(
   const rank = input.rank?.trim() || 'PC';
   const platoonNumber = input.platoon_number.trim();
 
-  const legacyNumber = input.service_number?.trim();
-  const requestedNumber =
-    input.force_number ?? (legacyNumber ? Number(legacyNumber) : undefined);
+  const requestedNumber = input.force_number;
 
   if (!firstName || !lastName || !platoonNumber) {
     throw new Error('Please complete all administrator registration fields.');
