@@ -1706,12 +1706,12 @@ export default function HistoryScreen() {
                   REPORT INFORMATION
                 </Text>
 
-                <View>
+                {/* <View>
                   <Text style={styles.exportMetadataLabel}>PREPARED BY</Text>
                   <Text style={styles.exportMetadataValue}>
                     {exportAdministrator?.rank} {exportAdministrator?.full_name}
                   </Text>
-                </View>
+                </View> */}
 
                 <View>
                   <Text style={styles.exportMetadataLabel}>CREATED AT</Text>

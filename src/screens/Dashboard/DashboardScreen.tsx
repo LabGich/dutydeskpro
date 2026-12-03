@@ -500,7 +500,7 @@ return (
       <Text style={styles.footerText}>
         Professional duty allocation management
       </Text>
-      <Text style={styles.footerVersion}>Version 1.1.1 · Local mode</Text>
+      <Text style={styles.footerVersion}>Version 1.2.0 · Local mode</Text>
     </View>
 
     {/* Administrator profile modal */}
