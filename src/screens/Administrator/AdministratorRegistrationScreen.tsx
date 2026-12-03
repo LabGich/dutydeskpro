@@ -12,9 +12,7 @@ import {
   Pressable,
 } from 'react-native';
 
-import {
-  createAdministrator,
-} from '../../database/repositories/officerRepository';
+import { createAdministrator } from '../../database/repositories/officerRepository';
 
 import colors from '../../theme/colors';
 import styles from './AdministratorRegistrationScreen.styles';
@@ -28,8 +26,8 @@ export default function AdministratorRegistrationScreen({
 }: Props) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [rank, setRank] = useState('');
-  const [serviceNumber, setServiceNumber] = useState('');
+  const [rank, setRank] = useState('PC');
+  const [forceNumber, setForceNumber] = useState('');
   const [platoonNumber, setPlatoonNumber] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -42,25 +40,41 @@ export default function AdministratorRegistrationScreen({
       !firstName.trim() ||
       !lastName.trim() ||
       !rank.trim() ||
-      !serviceNumber.trim() ||
       !platoonNumber.trim()
     ) {
       Alert.alert(
         'Missing information',
-        'Please complete all registration fields.',
+        'Please complete all required registration fields.',
       );
       return;
+    }
+
+    if (forceNumber.trim()) {
+      const parsedForceNumber = Number(forceNumber.trim());
+
+      if (
+        !Number.isInteger(parsedForceNumber) ||
+        parsedForceNumber < 1
+      ) {
+        Alert.alert(
+          'Invalid Force Number',
+          'Force Number must be a positive whole number.',
+        );
+        return;
+      }
     }
 
     setSaving(true);
 
     try {
       await createAdministrator({
-        first_name: firstName,
-        last_name: lastName,
-        rank,
-        service_number: serviceNumber,
-        platoon_number: platoonNumber,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        rank: rank.trim() || 'PC',
+        force_number: forceNumber.trim()
+          ? Number(forceNumber.trim())
+          : undefined,
+        platoon_number: platoonNumber.trim(),
       });
 
       Alert.alert(
@@ -138,17 +152,17 @@ export default function AdministratorRegistrationScreen({
             onChangeText={setRank}
             placeholder="Enter rank"
             placeholderTextColor={colors.textSecondary}
-            autoCapitalize="words"
+            autoCapitalize="characters"
           />
 
-          <Text style={styles.inputLabel}>Service Number *</Text>
+          <Text style={styles.inputLabel}>Force Number (Optional)</Text>
           <TextInput
             style={styles.input}
-            value={serviceNumber}
-            onChangeText={setServiceNumber}
-            placeholder="Enter service number"
+            value={forceNumber}
+            onChangeText={setForceNumber}
+            placeholder="Leave blank to assign automatically"
             placeholderTextColor={colors.textSecondary}
-            autoCapitalize="characters"
+            keyboardType="number-pad"
           />
 
           <Text style={styles.inputLabel}>Platoon Number *</Text>

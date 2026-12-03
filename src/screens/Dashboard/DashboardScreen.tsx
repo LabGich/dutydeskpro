@@ -539,9 +539,9 @@ return (
               </View>
 
               <View style={styles.adminDetailRow}>
-                <Text style={styles.adminDetailLabel}>SERVICE NUMBER</Text>
+                <Text style={styles.adminDetailLabel}>FORCE NUMBER</Text>
                 <Text style={styles.adminDetailValue}>
-                  {administrator.service_number}
+                  {administrator.force_number}
                 </Text>
               </View>
 
