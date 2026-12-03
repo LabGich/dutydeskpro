@@ -2,8 +2,6 @@ import { getDatabase } from '../database';
 import type {
   Officer,
   CreateOfficerInput,
-  OfficerAbsence,
-  CreateOfficerAbsenceInput,
 } from '../types';
 
 export type Administrator = {
@@ -471,150 +469,12 @@ export async function getEveryOfficer(): Promise<Officer[]> {
 }
 
 /**
- * Legacy compatibility function.
- * The new availability workflow no longer uses date ranges.
- */
-export async function deactivateOfficer(id: number): Promise<void> {
-  return markOfficerOffDuty(id);
-}
-
-/**
- * Legacy compatibility function.
- */
-export async function getDeactivatedOfficers(): Promise<Officer[]> {
-  return getOffDutyOfficers();
-}
-
-/**
- * Legacy compatibility function.
- */
-export async function reactivateOfficer(id: number): Promise<void> {
-  return markOfficerAvailable(id);
-}
-
-/**
- * Legacy leave/off functions retained temporarily while the
- * old screen is being replaced.
- */
-export async function createOfficerAbsence(
-  input: CreateOfficerAbsenceInput,
-): Promise<number> {
-  const db = getDatabase();
-
-  const startDate = input.start_date.trim();
-  const endDate = input.end_date.trim();
-  const notes = input.notes?.trim() || null;
-
-  const isValidDate = (value: string): boolean => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      return false;
-    }
-
-    const [year, month, day] = value.split('-').map(Number);
-    const parsed = new Date(Date.UTC(year, month - 1, day));
-
-    return (
-      parsed.getUTCFullYear() === year &&
-      parsed.getUTCMonth() === month - 1 &&
-      parsed.getUTCDate() === day
-    );
-  };
-
-  if (!isValidDate(startDate) || !isValidDate(endDate)) {
-    throw new Error('Please enter valid leave/off dates.');
-  }
-
-  if (endDate < startDate) {
-    throw new Error('The end date cannot be earlier than the start date.');
-  }
-
-  const officerResult = await db.executeAsync<Officer>(
-    'SELECT * FROM officers WHERE id = ? AND is_active = 1',
-    [input.officer_id],
-  );
-
-  if (!officerResult.rows.item(0)) {
-    throw new Error('This officer is not available or could not be found.');
-  }
-
-  const overlapResult = await db.executeAsync<{ id: number }>(
-    `SELECT id
-     FROM officer_absences
-     WHERE officer_id = ?
-       AND start_date <= ?
-       AND end_date >= ?
-     LIMIT 1`,
-    [input.officer_id, endDate, startDate],
-  );
-
-  if (overlapResult.rows.length > 0) {
-    throw new Error(
-      'This leave/off period overlaps an existing period for this officer.',
-    );
-  }
-
-  try {
-    const result = await db.executeAsync(
-      `INSERT INTO officer_absences (
-         officer_id,
-         absence_type,
-         start_date,
-         end_date,
-         notes
-       )
-       VALUES (?, ?, ?, ?, ?)`,
-      [input.officer_id, input.absence_type, startDate, endDate, notes],
-    );
-
-    if (result.insertId === undefined) {
-      throw new Error('Unable to save the leave/off period.');
-    }
-
-    return result.insertId;
-  } catch {
-    throw new Error('Unable to save the leave/off period. Please try again.');
-  }
-}
-
-export async function getOfficerAbsences(
-  officerId: number,
-): Promise<OfficerAbsence[]> {
-  const db = getDatabase();
-
-  const result = await db.executeAsync<OfficerAbsence>(
-    `SELECT *
-     FROM officer_absences
-     WHERE officer_id = ?
-     ORDER BY start_date DESC`,
-    [officerId],
-  );
-
-  return result.rows._array;
-}
-
-/**
- * Duty allocation now depends only on the officer's current availability.
- * The date argument is retained for compatibility with existing screens.
+ * Duty allocation depends on the officer's current availability.
  */
 export async function getAvailableOfficers(
   _dutyDate: string,
 ): Promise<Officer[]> {
   return getAllOfficers();
-}
-
-export async function deleteOfficerAbsence(absenceId: number): Promise<void> {
-  const db = getDatabase();
-
-  const result = await db.executeAsync(
-    'DELETE FROM officer_absences WHERE id = ?',
-    [absenceId],
-  );
-
-  if (result.rowsAffected !== 1) {
-    throw new Error(
-      'Unable to delete this leave/off period. Please refresh and try again.',
-    );
-  }
 }
 
 /**

@@ -53,22 +53,22 @@ export type DutyRosterAssignment = {
   workplace_notes: string | null;
 };
 
-export type OfficerAbsenceType = 'LEAVE' | 'OFF';
+// export type OfficerAbsenceType = 'LEAVE' | 'OFF';
 
-export type OfficerAbsence = {
-  id: number;
-  officer_id: number;
-  absence_type: OfficerAbsenceType;
-  start_date: string;
-  end_date: string;
-  notes: string | null;
-  created_at: string;
-};
+// export type OfficerAbsence = {
+//   id: number;
+//   officer_id: number;
+//   absence_type: OfficerAbsenceType;
+//   start_date: string;
+//   end_date: string;
+//   notes: string | null;
+//   created_at: string;
+// };
 
-export type CreateOfficerAbsenceInput = {
-  officer_id: number;
-  absence_type: OfficerAbsenceType;
-  start_date: string;
-  end_date: string;
-  notes?: string;
-};
+// export type CreateOfficerAbsenceInput = {
+//   officer_id: number;
+//   absence_type: OfficerAbsenceType;
+//   start_date: string;
+//   end_date: string;
+//   notes?: string;
+// };
