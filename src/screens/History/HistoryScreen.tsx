@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ViewShot from 'react-native-view-shot';
 import { saveRosterImage } from '../../services/storageService';
@@ -114,9 +113,9 @@ export default function HistoryScreen() {
     null,
   );
 
-  const [editAssignments, setEditAssignments] = useState<
-    DutyAssignmentInput[]
-  >([]);
+  const [editAssignments, setEditAssignments] = useState<DutyAssignmentInput[]>(
+    [],
+  );
 
   const [unavailableOfficerIds, setUnavailableOfficerIds] = useState<number[]>(
     [],
@@ -177,10 +176,7 @@ export default function HistoryScreen() {
     setExpandedRosterId(rosterId);
     setEditingRosterId(null);
 
-    if (
-      assignmentsByRoster[rosterId] &&
-      shiftsByRoster[rosterId]
-    ) {
+    if (assignmentsByRoster[rosterId] && shiftsByRoster[rosterId]) {
       return;
     }
 
@@ -238,10 +234,7 @@ export default function HistoryScreen() {
     navigation.setParams({ rosterId: undefined });
   }, [route.params?.rosterId, rosters, loading]);
 
-  const refreshUnavailableOfficers = async (
-    date: string,
-    rosterId: number,
-  ) => {
+  const refreshUnavailableOfficers = async (date: string, rosterId: number) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       setUnavailableOfficerIds([]);
       setOffDutyOfficerIds([]);
@@ -249,13 +242,11 @@ export default function HistoryScreen() {
     }
 
     try {
-      const [assignedIds, everyOfficer, availableOfficers] = await Promise.all(
-        [
-          getOfficerIdsAssignedOnDate(date, rosterId),
-          getEveryOfficer(),
-          getAvailableOfficers(date),
-        ],
-      );
+      const [assignedIds, everyOfficer, availableOfficers] = await Promise.all([
+        getOfficerIdsAssignedOnDate(date, rosterId),
+        getEveryOfficer(),
+        getAvailableOfficers(date),
+      ]);
 
       const availableIds = new Set(
         availableOfficers.map(officer => officer.id),
@@ -997,9 +988,7 @@ export default function HistoryScreen() {
             <Text style={styles.formButtonText}>Add Shift</Text>
           </Pressable>
 
-          {editShifts.some(
-            shift => !shift.start_time || !shift.end_time,
-          ) ? (
+          {editShifts.some(shift => !shift.start_time || !shift.end_time) ? (
             <Text style={{ color: colors.warning, fontSize: 12, marginTop: 8 }}>
               One or more historical shifts have no recorded times. Enter their
               original times before saving this roster.
@@ -1092,10 +1081,10 @@ export default function HistoryScreen() {
                       {alreadyAdded
                         ? 'Already assigned to this roster'
                         : assignedElsewhere
-                          ? 'Already assigned on this date'
-                          : offDuty
-                            ? 'Off Duty'
-                            : 'Tap to add'}
+                        ? 'Already assigned on this date'
+                        : offDuty
+                        ? 'Off Duty'
+                        : 'Tap to add'}
                     </Text>
                   </Pressable>
                 );
@@ -1127,9 +1116,7 @@ export default function HistoryScreen() {
                 assignment.officer_id,
               );
 
-              const offDuty = offDutyOfficerIds.includes(
-                assignment.officer_id,
-              );
+              const offDuty = offDutyOfficerIds.includes(assignment.officer_id);
 
               return (
                 <View
@@ -1372,80 +1359,76 @@ export default function HistoryScreen() {
                 <Text style={styles.emptyDetails}>
                   No shifts were found for this roster.
                 </Text>
+              ) : assignments.length === 0 ? (
+                <Text style={styles.emptyDetails}>
+                  No officer assignments recorded for this roster.
+                </Text>
               ) : (
-                shifts.map(shift => {
-                  const shiftAssignments = assignments.filter(
-                    assignment => assignment.shift_id === shift.id,
+                Array.from(
+                  new Set(
+                    assignments.map(assignment => assignment.workplace_id),
+                  ),
+                ).map(workplaceId => {
+                  const workplaceAssignments = assignments.filter(
+                    assignment => assignment.workplace_id === workplaceId,
                   );
 
-                  const shiftWorkplaceNames = Array.from(
-                    new Set(
-                      shiftAssignments.map(
-                        assignment => assignment.workplace_name,
-                      ),
+                  const workplaceName =
+                    workplaceAssignments[0]?.workplace_name ??
+                    'Unknown workplace';
+
+                  const workplaceShifts = shifts.filter(shift =>
+                    workplaceAssignments.some(
+                      assignment => assignment.shift_id === shift.id,
                     ),
                   );
 
                   return (
-                    <View
-                      key={shift.id}
-                      style={[
-                        styles.workplaceGroup,
-                        {
-                          borderBottomWidth: 1,
-                          borderBottomColor: colors.border,
-                          paddingBottom: 12,
-                        },
-                      ]}
-                    >
-                      <Text style={styles.workplaceName}>
-                        {shift.shift_name}
-                      </Text>
+                    <View key={workplaceId} style={styles.workplaceGroup}>
+                      <Text style={styles.workplaceName}>{workplaceName}</Text>
 
-                      <Text style={styles.optionSubtitle}>
-                        {formatShiftTime(shift)}
-                      </Text>
+                      {workplaceShifts.map(shift => {
+                        const shiftAssignments = workplaceAssignments.filter(
+                          assignment => assignment.shift_id === shift.id,
+                        );
 
-                      {shiftAssignments.length === 0 ? (
-                        <Text style={styles.emptyDetails}>
-                          No officers assigned to this shift.
-                        </Text>
-                      ) : (
-                        shiftWorkplaceNames.map(workplaceName => {
-                          const workplaceAssignments = shiftAssignments.filter(
-                            assignment =>
-                              assignment.workplace_name === workplaceName,
-                          );
+                        return (
+                          <View
+                            key={`${workplaceId}-${shift.id}`}
+                            style={{
+                              marginTop: 12,
+                              paddingTop: 10,
+                              borderTopWidth: 1,
+                              borderTopColor: colors.border,
+                            }}
+                          >
+                            <Text style={styles.optionTitle}>
+                              {shift.shift_name}
+                            </Text>
 
-                          return (
-                            <View
-                              key={`${shift.id}-${workplaceName}`}
-                              style={{ marginTop: 12 }}
-                            >
-                              <Text style={styles.optionTitle}>
-                                {workplaceName}
-                              </Text>
+                            <Text style={styles.optionSubtitle}>
+                              {formatShiftTime(shift)}
+                            </Text>
 
-                              {workplaceAssignments.map(assignment => (
-                                <View
-                                  key={assignment.id}
-                                  style={styles.officerRow}
-                                >
-                                  <View style={styles.officerDetails}>
-                                    <Text style={styles.officerName}>
-                                      {assignment.officer_name}
-                                    </Text>
+                            {shiftAssignments.map(assignment => (
+                              <View
+                                key={assignment.id}
+                                style={styles.officerRow}
+                              >
+                                <View style={styles.officerDetails}>
+                                  <Text style={styles.officerName}>
+                                    {assignment.officer_name}
+                                  </Text>
 
-                                    <Text style={styles.officerRank}>
-                                      {assignment.officer_rank}
-                                    </Text>
-                                  </View>
+                                  <Text style={styles.officerRank}>
+                                    {assignment.officer_rank}
+                                  </Text>
                                 </View>
-                              ))}
-                            </View>
-                          );
-                        })
-                      )}
+                              </View>
+                            ))}
+                          </View>
+                        );
+                      })}
                     </View>
                   );
                 })
@@ -1606,85 +1589,90 @@ export default function HistoryScreen() {
                 OFFICER ALLOCATIONS
               </Text>
 
-              {exportShifts.map(shift => {
-                const shiftAssignments = exportAssignments.filter(
-                  assignment => assignment.shift_id === shift.id,
-                );
-
-                const workplaceNames = Array.from(
+              {exportAssignments.length === 0 ? (
+                <Text style={styles.exportEmptyText}>
+                  No officer assignments recorded.
+                </Text>
+              ) : (
+                Array.from(
                   new Set(
-                    shiftAssignments.map(
-                      assignment => assignment.workplace_name,
+                    exportAssignments.map(
+                      assignment => assignment.workplace_id,
                     ),
                   ),
-                );
+                ).map(workplaceId => {
+                  const workplaceAssignments = exportAssignments.filter(
+                    assignment => assignment.workplace_id === workplaceId,
+                  );
 
-                return (
-                  <View
-                    key={shift.id}
-                    style={styles.exportWorkplaceGroup}
-                  >
-                    <Text style={styles.exportShiftGroup}>
-                      {shift.shift_name}
-                    </Text>
+                  const workplaceName =
+                    workplaceAssignments[0]?.workplace_name ??
+                    'Unknown workplace';
 
-                    <Text style={styles.exportShiftTime}>
-                      {formatShiftTime(shift)}
-                    </Text>
+                  const workplaceNotes =
+                    workplaceAssignments[0]?.workplace_notes;
 
-                    {workplaceNames.length === 0 ? (
-                      <Text style={styles.exportEmptyText}>
-                        No officer assignments recorded for this shift.
+                  const workplaceShifts = exportShifts.filter(shift =>
+                    workplaceAssignments.some(
+                      assignment => assignment.shift_id === shift.id,
+                    ),
+                  );
+
+                  return (
+                    <View key={workplaceId} style={styles.exportWorkplaceGroup}>
+                      <Text style={styles.exportWorkplaceName}>
+                        {workplaceName}
                       </Text>
-                    ) : (
-                      workplaceNames.map(workplaceName => {
-                        const workplaceAssignments = shiftAssignments.filter(
-                          assignment =>
-                            assignment.workplace_name === workplaceName,
+
+                      {workplaceNotes ? (
+                        <Text style={styles.exportWorkplaceNotes}>
+                          {workplaceNotes}
+                        </Text>
+                      ) : null}
+
+                      {workplaceShifts.map(shift => {
+                        const shiftAssignments = workplaceAssignments.filter(
+                          assignment => assignment.shift_id === shift.id,
                         );
 
                         return (
                           <View
-                            key={`${shift.id}-${workplaceName}`}
-                            style={{ marginTop: 18 }}
+                            key={`${workplaceId}-${shift.id}`}
+                            style={{ marginTop: 16 }}
                           >
-                            <Text style={styles.exportWorkplaceName}>
-                              {workplaceName}
+                            <Text style={styles.exportShiftGroup}>
+                              {shift.shift_name}
                             </Text>
 
-                            {workplaceAssignments[0]?.workplace_notes ? (
-                              <Text style={styles.exportWorkplaceNotes}>
-                                {workplaceAssignments[0].workplace_notes}
-                              </Text>
-                            ) : null}
+                            <Text style={styles.exportShiftTime}>
+                              {formatShiftTime(shift)}
+                            </Text>
 
-                            {workplaceAssignments.map(
-                              (assignment, index) => (
-                                <View
-                                  key={assignment.id}
-                                  style={styles.exportOfficerRow}
-                                >
-                                  <Text style={styles.exportOfficerNumber}>
-                                    {index + 1}.
-                                  </Text>
+                            {shiftAssignments.map((assignment, index) => (
+                              <View
+                                key={assignment.id}
+                                style={styles.exportOfficerRow}
+                              >
+                                <Text style={styles.exportOfficerNumber}>
+                                  {index + 1}.
+                                </Text>
 
-                                  <Text style={styles.exportOfficerName}>
-                                    {assignment.officer_name}
-                                  </Text>
+                                <Text style={styles.exportOfficerName}>
+                                  {assignment.officer_name}
+                                </Text>
 
-                                  <Text style={styles.exportOfficerRank}>
-                                    {assignment.officer_rank}
-                                  </Text>
-                                </View>
-                              ),
-                            )}
+                                <Text style={styles.exportOfficerRank}>
+                                  {assignment.officer_rank}
+                                </Text>
+                              </View>
+                            ))}
                           </View>
                         );
-                      })
-                    )}
-                  </View>
-                );
-              })}
+                      })}
+                    </View>
+                  );
+                })
+              )}
 
               {exportAssignments.length === 0 ? (
                 <Text style={styles.exportEmptyText}>
